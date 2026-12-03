@@ -9,7 +9,7 @@
 // livre (fluxo_material_obra). Dados: RPC estoque_grupo_resumo.
 // ============================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, Loader2, Lock, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, ListOrdered, Loader2, Lock, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/api/supabaseClient';
 import { obrasMembroDoGrupo } from '@/lib/gruposEstoque';
@@ -118,6 +118,24 @@ function PainelUmGrupo({ grupo, obraAtual }) {
     const d = await rpc('estoque_reservar', { p_obra: obra, p_item: item, p_kg: q, p_usuario: usuario }, (x) => `Reserva criada: ${kg(x.kg)}`);
     if (d) setNovaAberta(false);
   };
+  const mover = async (idx, dir) => {
+    const ordem = membros.map((m) => m.obra_id);
+    const j = idx + dir;
+    if (j < 0 || j >= ordem.length) return;
+    [ordem[idx], ordem[j]] = [ordem[j], ordem[idx]];
+    setOcupado('prioridade');
+    await rpc('estoque_grupo_definir_prioridade', { p_grupo: grupo.id, p_ordem: ordem });
+    setOcupado(null);
+  };
+  const distribuir = async () => {
+    if (!window.confirm('Distribuir o saldo livre do grupo pela ordem de prioridade?\n\nAs reservas AUTOMÁTICAS atuais são refeitas: cada obra, da 1ª à última, reserva o que falta cortar até o saldo acabar. Reservas manuais são mantidas.')) return;
+    setOcupado('distribuir');
+    await rpc('estoque_distribuir_por_prioridade', { p_grupo: grupo.id, p_usuario: usuario }, (d) => {
+      const obras = (d.obras || []).filter((o) => o.kg > 0.5).map((o) => `${o.prioridade}º ${o.codigo}: ${kg(o.kg)}`);
+      return obras.length ? `Reservado por prioridade — ${obras.join(' · ')}` : 'Sem saldo livre para distribuir';
+    });
+    setOcupado(null);
+  };
   const cancelar = async (r) => {
     if (!window.confirm(`Cancelar a reserva de ${kg(r.restante_kg)} de ${r.perfil} para ${nomeObra(r.obra_id)}? O saldo volta a ficar livre para todas as obras do grupo.`)) return;
     await rpc('estoque_reserva_cancelar', { p_id: r.id }, () => 'Reserva cancelada');
@@ -135,10 +153,17 @@ function PainelUmGrupo({ grupo, obraAtual }) {
           </div>
         </div>
         {dados && (
+          <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!!ocupado} onClick={distribuir}
+            title="Refaz as reservas automáticas: cada obra, na ordem de prioridade, reserva o que falta cortar até o saldo livre acabar"
+            className="flex items-center gap-1 rounded-md bg-purple-600 px-2 py-1 text-xs font-medium text-white hover:bg-purple-500 disabled:opacity-40">
+            {ocupado === 'distribuir' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ListOrdered className="h-3.5 w-3.5" />} Distribuir por prioridade
+          </button>
           <button type="button" onClick={() => setNovaAberta((v) => !v)}
             className="flex items-center gap-1 rounded-md border border-purple-500/50 px-2 py-1 text-xs text-purple-200 hover:bg-purple-500/10">
             <Plus className="h-3.5 w-3.5" /> Nova reserva
           </button>
+          </div>
         )}
       </div>
 
@@ -156,9 +181,10 @@ function PainelUmGrupo({ grupo, obraAtual }) {
             <Resumo titulo="A cortar (todas)" valor={kg(aCortar)} sub={`saldo cobre ${cobertura}%`} cor={cobertura >= 100 ? 'text-emerald-300' : 'text-red-300'} />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-xs">
+            <table className="w-full min-w-[760px] text-xs">
               <thead>
                 <tr className="border-b border-slate-700 text-left text-[10px] uppercase text-slate-500">
+                  <th className="py-1.5 pr-2" title="1 = mais prioritária">Prior.</th>
                   <th className="py-1.5 pr-2">Obra</th>
                   <th className="py-1.5 pr-2 text-right">Necessário</th>
                   <th className="py-1.5 pr-2 text-right">Cortado</th>
@@ -169,8 +195,15 @@ function PainelUmGrupo({ grupo, obraAtual }) {
                 </tr>
               </thead>
               <tbody>
-                {membros.map((m) => (
+                {membros.map((m, idx) => (
                   <tr key={m.obra_id} className={`border-b border-slate-800/70 ${m.obra_id === obraAtual ? 'bg-orange-500/10' : ''}`}>
+                    <td className="py-1.5 pr-2 whitespace-nowrap">
+                      <span className="mr-1 inline-block w-5 text-center font-bold text-purple-200">{idx + 1}º</span>
+                      <button type="button" aria-label="Subir prioridade" disabled={!!ocupado || idx === 0} onClick={() => mover(idx, -1)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"><ArrowUp className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Descer prioridade" disabled={!!ocupado || idx === membros.length - 1} onClick={() => mover(idx, 1)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"><ArrowDown className="h-3.5 w-3.5" /></button>
+                    </td>
                     <td className="py-1.5 pr-2 text-slate-200">
                       <span className="text-orange-300">{m.codigo}</span> {m.nome}
                       {m.obra_id === obraAtual && <span className="ml-1 rounded bg-orange-500/20 px-1 text-[10px] text-orange-300">selecionada</span>}
@@ -233,7 +266,7 @@ function PainelUmGrupo({ grupo, obraAtual }) {
             </div>
           )}
           <div className="mt-2 text-[10px] text-slate-500">
-            O corte da obra consome primeiro a própria reserva (estorno devolve). As outras obras enxergam no Kanban de Corte só o saldo livre. Lista de material sem cadastro aparece com “—”.
+            Prioridade: 1º recebe o saldo primeiro em “Distribuir por prioridade” (refaz só as reservas automáticas; manuais ficam). O corte da obra consome primeiro a própria reserva (estorno devolve). As outras obras enxergam no Kanban de Corte só o saldo livre. Lista de material sem cadastro aparece com “—”.
           </div>
         </>
       )}
