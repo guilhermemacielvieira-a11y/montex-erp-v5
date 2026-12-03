@@ -266,7 +266,7 @@ function PainelUmGrupo({ grupo, obraAtual }) {
             </div>
           )}
           <div className="mt-2 text-[10px] text-slate-500">
-            Prioridade: 1º recebe o saldo primeiro em “Distribuir por prioridade” (refaz só as reservas automáticas; manuais ficam). O corte da obra consome primeiro a própria reserva (estorno devolve). As outras obras enxergam no Kanban de Corte só o saldo livre. Lista de material sem cadastro aparece com “—”.
+            Prioridade: 1º recebe o saldo primeiro em “Distribuir por prioridade”, que também roda SOZINHO a cada entrada de material no grupo (refaz só as reservas automáticas; manuais ficam). O corte da obra consome primeiro a própria reserva (estorno devolve). As outras obras enxergam no Kanban de Corte só o saldo livre. Lista de material sem cadastro aparece com “—”.
           </div>
         </>
       )}
