@@ -24,6 +24,20 @@ import { useObras } from '../../contexts/ERPContext';
 import { STATUS_OBRA } from '../../data/constants';
 import { OBRA_GERAL, GRUPOS_OBRAS, rotuloEscopo, isEscopoGeral, grupoDoEscopo } from '../../lib/escopoObra';
 
+// Dispositivo de toque (dedo, não mouse): iPhone, iPad, Android
+function usePonteiroGrosso() {
+  const consulta = '(pointer: coarse)';
+  const [grosso, setGrosso] = React.useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(consulta).matches);
+  React.useEffect(() => {
+    const mq = window.matchMedia?.(consulta);
+    if (!mq) return undefined;
+    const fn = () => setGrosso(mq.matches);
+    mq.addEventListener?.('change', fn);
+    return () => mq.removeEventListener?.('change', fn);
+  }, []);
+  return grosso;
+}
+
 // Opções fixas do topo: Geral (padrão) + grupos consolidados
 const itemClass = 'flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer hover:bg-slate-700/50 outline-none data-[highlighted]:bg-slate-700/50';
 function OpcoesEscopo() {
@@ -76,9 +90,40 @@ export default function SeletorObra({ compact = false }) {
   const grupo = grupoDoEscopo(valorEscopo);
 
   const obrasAtivas = obras.filter(o => o.status !== STATUS_OBRA.CANCELADA);
+  const toqueNativo = usePonteiroGrosso();
 
   const StatusIcon = obraAtualData ? statusConfig[obraAtualData.status]?.icon || Building2 : Building2;
   const statusInfo = obraAtualData ? statusConfig[obraAtualData.status] : null;
+
+  // Tela de toque (iPhone/iPad): o Select do Radix falha no Safari iOS (lista
+  // não rola / toque não seleciona). Usa o <select> NATIVO (roleta do sistema),
+  // invisível por cima do mesmo botão visual.
+  if (compact && toqueNativo) {
+    return (
+      <div className="relative inline-flex min-w-0 max-w-full">
+        <div className="flex items-center gap-2 px-3 py-2 bg-slate-800/50 border border-slate-700/50 rounded-lg min-w-0 pointer-events-none">
+          <Building2 className="w-4 h-4 text-orange-400 shrink-0" />
+          <span className="text-sm text-white font-medium truncate max-w-[200px]">{rotuloEscopo(valorEscopo, obras)}</span>
+          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+        </div>
+        <select
+          aria-label="Selecionar obra"
+          data-testid="seletor-obra-nativo"
+          value={valorEscopo}
+          onChange={(e) => setObraAtual(e.target.value)}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
+        >
+          <optgroup label="Visão">
+            <option value={OBRA_GERAL}>Geral (todas as obras)</option>
+            {Object.values(GRUPOS_OBRAS).map(g => <option key={g.id} value={g.id}>{g.label}</option>)}
+          </optgroup>
+          <optgroup label="Obras">
+            {obrasAtivas.map(o => <option key={o.id} value={o.id}>{o.codigo ? `${o.codigo} · ` : ''}{o.nome}</option>)}
+          </optgroup>
+        </select>
+      </div>
+    );
+  }
 
   if (compact) {
     return (

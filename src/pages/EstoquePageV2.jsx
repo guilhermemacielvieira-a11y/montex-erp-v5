@@ -45,6 +45,7 @@ import EstoqueEditModal from '@/components/estoque/EstoqueEditModal';
 import ImportarChegadaModal from '@/components/estoque/ImportarChegadaModal';
 import MovimentacaoModal from '@/components/estoque/MovimentacaoModal';
 import HistoricoItemModal from '@/components/estoque/HistoricoItemModal';
+import PainelGrupoEstoque from '@/components/estoque/PainelGrupoEstoque';
 // Importar hook de paginação inteligente
 // Importar controles de paginação
 import PaginationControls from '@/components/ui/PaginationControls';
@@ -675,6 +676,9 @@ export default function EstoquePageV2() {
           </Button>
         </div>
       </div>
+
+      {/* Estoque unificado (grupo de estoque, ex.: GRUPO AÇO) que atende o escopo */}
+      <PainelGrupoEstoque grupos={gruposEstoque} obraIdsEscopo={obraIdsEscopo} obraAtual={obraAtual} />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
