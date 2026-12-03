@@ -39,7 +39,7 @@ A `DespesasPage` é o módulo independente de despesas da FÁBRICA. Despesas vin
 - **`FinanceiroPage` = Painel Financeiro comum:** visualiza receita × despesa de UM escopo — `Geral` (padrão: TODAS as receitas, de fábrica e obras, × só as despesas SEM obra, porque despesa da GFO é paga pelo cliente e abate do contrato) ou uma obra (medições + `receitas_manuais.obra_id` + `lancamentos_despesas.obra_id`). Todo lançamento lá escolhe o vínculo (Fábrica ou obra). Lançamentos comuns (Despesas/Receitas/FinanceiroPage) são espelhados no Painel Global; os feitos NO Global nunca voltam. NÃO redirecionar para o Painel Global.
 
 ### 1c. Filtro de obra ÚNICO (seletor do topo) — definido pelo CEO em 05/10/2026
-- O seletor do topo (`SeletorObra`) é o ÚNICO filtro de obra. Páginas NÃO têm filtro de obra próprio (evita divergência entre módulos).
+- O seletor do topo (`SeletorObra`) é o ÚNICO filtro de obra. Em tela de toque (`pointer: coarse`, iPhone/iPad) o modo compacto usa `<select>` NATIVO (o Select do Radix falha no Safari iOS); no desktop continua o Radix. Páginas NÃO têm filtro de obra próprio (evita divergência entre módulos).
 - Valores (`escopoObra` no ERPContext, `src/lib/escopoObra.js`): `'geral'` (padrão, sem obra) | grupo de `GRUPOS_OBRAS` (ex.: `temec`) | id de obra.
 - `obraAtual`/`obraAtualData` só têm valor quando o escopo é UMA obra; em Geral/grupo são `null` (sem fallback para `obras[0]`). Use `obraIdsEscopo` (null = todas) / `pertenceAoEscopo()`.
 - **Geral** por tipo: operacionais (Produção, Kanban, Expedição, Montagem, Estoque, Compras, BI) = todas as obras; Despesas/Metas = Fábrica (sem obra); FinanceiroPage = todas as receitas × despesas da Fábrica; Receitas = todas; Painel Global = sempre empresa.
@@ -73,7 +73,7 @@ Tem linhas duplicadas (mesma peça/movimento/dia/funcionário), movimentos parci
 
 ### 1f-bis. Grupos de estoque (ex.: GRUPO AÇO 2026) — NÃO são obras
 - `grupo-aco-2026` ("ESTOQUE UNIFICADO - GRUPO AÇO 2026") está na tabela `obras` só como DONO do estoque comum das obras ligadas em `estoque_grupos` (obra_id → grupo_obra_id): Loja Superluna Brumadinho (008), Vila Galé (010, 011, 014), Galpão Roberto (012), Galpão GB RUM (013) e Casa do Jeferson (015). `estoque_grupos` é a fonte de verdade (o `meta.obras_membro` do registro é espelho).
-- App: `src/lib/gruposEstoque.js` (testado). O ERPContext tira o grupo de `obras` (seletor, dashboards, BI, medição, financeiro) e expõe `gruposEstoque` em `useObras()`. No Estoque, obra membro enxerga o estoque do grupo como seu (`idsEstoqueDoEscopo`).
+- App: `src/lib/gruposEstoque.js` (testado). O ERPContext tira o grupo de `obras` (seletor, dashboards, BI, medição, financeiro) e expõe `gruposEstoque` em `useObras()`. No Estoque, obra membro enxerga o estoque do grupo como seu (`idsEstoqueDoEscopo`). O Estoque mostra o painel `PainelGrupoEstoque` (RPC `estoque_grupo_resumo`): saldo/entradas do grupo e, por obra membro, necessário × cortado × a cortar × consumido do grupo (Geral = todos os grupos; obra = o grupo dela).
 - Banco: baixa de corte (`estoque_aplicar_movimento`) e estoque disponível do Kanban de Corte (`fluxo_material_obra`, `origem_estoque = 'grupo'`) usam a ordem grupo → obra → fábrica. O saldo do grupo é COMPARTILHADO: cada obra membro vê o total do grupo (sem reserva por obra).
 
 ### 1g. Rastreio de peça (busca por marca)
