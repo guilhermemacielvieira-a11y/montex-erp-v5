@@ -355,30 +355,35 @@ export function montarRelatorioProducaoDoc(pecas, obra, { data, cliente, estoque
 
   // Detalhe por etapa (dados de produção)
   const colsD = [
-    { k: 'marca', label: 'Marca', x: M, w: 24 },
-    { k: 'perfil', label: 'Perfil', x: M + 24, w: 32 },
-    { k: 'material', label: 'Material', x: M + 56, w: 22 },
-    { k: 'tipo', label: 'Tipo', x: M + 78, w: 26 },
-    { k: 'qtd', label: 'Qtd', x: M + 104, w: 14, align: 'right' },
-    { k: 'comp', label: 'Compr. un.', x: M + 118, w: 22, align: 'right' },
-    { k: 'metros', label: 'Compr. total', x: M + 140, w: 22, align: 'right' },
-    { k: 'peso', label: 'Peso', x: M + 162, w: 28, align: 'right' },
+    { k: 'marca', label: 'Marca', x: M, w: 20 },
+    { k: 'perfil', label: 'Perfil', x: M + 20, w: 28 },
+    { k: 'material', label: 'Material', x: M + 48, w: 20 },
+    { k: 'tipo', label: 'Tipo', x: M + 68, w: 22 },
+    { k: 'qtd', label: 'Qtd', x: M + 90, w: 12, align: 'right' },
+    { k: 'comp', label: 'Compr. un.', x: M + 102, w: 20, align: 'right' },
+    { k: 'metros', label: 'Compr. total', x: M + 122, w: 20, align: 'right' },
+    { k: 'pesoUn', label: 'Peso un.', x: M + 142, w: 20, align: 'right' },
+    { k: 'peso', label: 'Peso total', x: M + 162, w: 28, align: 'right' },
   ];
   grupos.forEach((g) => {
     doc.addPage(); y = M;
     doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.setTextColor(15, 23, 42);
     const mEtapa = g.itens.reduce((s, i) => s + (i.metros || 0), 0);
-    doc.text(`Peças — ${g.label}  (${fmtNum(g.itens.length)} · ${fmtPeso(g.itens.reduce((s, i) => s + i.peso, 0))}${mEtapa > 0 ? ` · ${fmtM(mEtapa)}` : ''})`, M, y);
+    const unEtapa = g.itens.reduce((s, i) => s + (i.quantidade || 0), 0);
+    doc.text(`Peças — ${g.label}  (${fmtNum(g.itens.length)} marcas · ${fmtNum(unEtapa)} un · ${fmtPeso(g.itens.reduce((s, i) => s + i.peso, 0))}${mEtapa > 0 ? ` · ${fmtM(mEtapa)}` : ''})`, M, y);
     y += 4; doc.setFont(undefined, 'normal');
     const itens = g.itens.slice(0, cap);
     y = drawTable(doc, colsD, itens.map((it) => ({
       marca: it.marca, perfil: it.perfil, material: it.material, tipo: it.tipo,
-      qtd: fmtNum(it.quantidade), comp: fmtMm(it.comprimento), metros: fmtM(it.metros), peso: fmtPeso(it.peso),
+      qtd: fmtNum(it.quantidade), comp: fmtMm(it.comprimento), metros: fmtM(it.metros),
+      pesoUn: fmtPeso(it.pesoUnit), peso: fmtPeso(it.peso),
     })), y);
+    doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
     if (g.itens.length > cap) {
-      doc.setFontSize(8); doc.setTextColor(100, 116, 139);
-      doc.text(`… mostrando as ${cap} peças de maior peso, de ${fmtNum(g.itens.length)} nesta etapa.`, M, y + 2);
+      doc.text(`… mostrando as ${cap} marcas de maior peso, de ${fmtNum(g.itens.length)} nesta etapa.`, M, y + 2);
+      y += 4;
     }
+    doc.text('Compr. = perfil principal da marca · Peso = conjunto completo (perfil principal + chapas, enrijecedores e ligações da composição).', M, y + 2);
   });
 
   // Rodapé (linha divisória + branding + paginação)
