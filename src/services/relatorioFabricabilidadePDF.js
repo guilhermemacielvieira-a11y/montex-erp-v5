@@ -14,6 +14,7 @@ import { resumoMaterialObra } from './estoqueAnalytics';
 
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 const fmtPeso = (kg) => (Number(kg) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' kg';
+const fmtMm = (mm) => (mm > 0 ? `${fmtNum(mm)} mm` : '—');
 export const DETALHE_CAP = 60;
 const hexRgb = (hex) => {
   const h = String(hex || '#64748b').replace('#', '');
@@ -163,15 +164,16 @@ export function montarRelatorioFabricabilidadeDoc(pecas, obra, { data, cliente, 
       sub: 'Unidades que não cabem no material entregue do perfil (lotes podem ficar parciais: "x de y"). Falta = kg de perfil a comprar p/ liberar estas unidades.',
       cap,
       cols: [
-        { k: 'marca', label: 'Marca', x: M, w: 26, bold: true, color: red },
-        { k: 'perfil', label: 'Perfil (faltante)', x: M + 26, w: 36, bold: true, color: red },
-        { k: 'material', label: 'Material', x: M + 62, w: 26 },
-        { k: 'tipo', label: 'Tipo', x: M + 88, w: 26 },
-        { k: 'qtd', label: 'Qtd', x: M + 114, w: 18, align: 'right' },
-        { k: 'peso', label: 'Peso', x: M + 132, w: 24, align: 'right' },
-        { k: 'falta', label: 'Falta (perfil)', x: M + 156, w: 34, align: 'right', bold: true, color: red },
+        { k: 'marca', label: 'Marca', x: M, w: 24, bold: true, color: red },
+        { k: 'perfil', label: 'Perfil (faltante)', x: M + 24, w: 34, bold: true, color: red },
+        { k: 'material', label: 'Material', x: M + 58, w: 22 },
+        { k: 'tipo', label: 'Tipo', x: M + 80, w: 22 },
+        { k: 'qtd', label: 'Qtd', x: M + 102, w: 16, align: 'right' },
+        { k: 'comp', label: 'Compr. un.', x: M + 118, w: 20, align: 'right' },
+        { k: 'peso', label: 'Peso', x: M + 138, w: 22, align: 'right' },
+        { k: 'falta', label: 'Falta (perfil)', x: M + 160, w: 30, align: 'right', bold: true, color: red },
       ],
-      rows: fab.naoFabricaveis.map((p) => ({ marca: p.marca, perfil: p.perfil, material: p.material, tipo: p.tipo, qtd: p.parcial ? `${fmtNum(p.quantidade)} de ${fmtNum(p.quantidadeLote)}` : fmtNum(p.quantidade), peso: fmtPeso(p.peso), falta: fmtPeso(p.faltaPerfil) })),
+      rows: fab.naoFabricaveis.map((p) => ({ marca: p.marca, perfil: p.perfil, material: p.material, tipo: p.tipo, qtd: p.parcial ? `${fmtNum(p.quantidade)} de ${fmtNum(p.quantidadeLote)}` : fmtNum(p.quantidade), comp: fmtMm(p.comprimento), peso: fmtPeso(p.peso), falta: fmtPeso(p.faltaPerfil) })),
     });
   }
 
@@ -193,14 +195,15 @@ export function montarRelatorioFabricabilidadeDoc(pecas, obra, { data, cliente, 
       sub: 'Unidades cobertas pelo material entregue do perfil (após o consumo da produção atual). Liberadas para fabricar.',
       cap,
       cols: [
-        { k: 'marca', label: 'Marca', x: M, w: 30, bold: true, color: green },
-        { k: 'perfil', label: 'Perfil', x: M + 30, w: 40 },
-        { k: 'material', label: 'Material', x: M + 70, w: 34 },
-        { k: 'tipo', label: 'Tipo', x: M + 104, w: 34 },
-        { k: 'qtd', label: 'Qtd', x: M + 138, w: 20, align: 'right' },
-        { k: 'peso', label: 'Peso', x: M + 158, w: 32, align: 'right' },
+        { k: 'marca', label: 'Marca', x: M, w: 28, bold: true, color: green },
+        { k: 'perfil', label: 'Perfil', x: M + 28, w: 38 },
+        { k: 'material', label: 'Material', x: M + 66, w: 28 },
+        { k: 'tipo', label: 'Tipo', x: M + 94, w: 28 },
+        { k: 'qtd', label: 'Qtd', x: M + 122, w: 18, align: 'right' },
+        { k: 'comp', label: 'Compr. un.', x: M + 140, w: 22, align: 'right' },
+        { k: 'peso', label: 'Peso', x: M + 162, w: 28, align: 'right' },
       ],
-      rows: fab.fabricaveis.map((p) => ({ marca: p.marca, perfil: p.perfil, material: p.material, tipo: p.tipo, qtd: p.parcial ? `${fmtNum(p.quantidade)} de ${fmtNum(p.quantidadeLote)}` : fmtNum(p.quantidade), peso: fmtPeso(p.peso) })),
+      rows: fab.fabricaveis.map((p) => ({ marca: p.marca, perfil: p.perfil, material: p.material, tipo: p.tipo, qtd: p.parcial ? `${fmtNum(p.quantidade)} de ${fmtNum(p.quantidadeLote)}` : fmtNum(p.quantidade), comp: fmtMm(p.comprimento), peso: fmtPeso(p.peso) })),
     });
   }
 

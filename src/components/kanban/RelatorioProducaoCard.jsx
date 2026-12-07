@@ -8,7 +8,9 @@
 // ============================================================
 import React, { useMemo, useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { FileDown, Loader2, Package, Weight, Activity, CheckCircle2, AlertTriangle, Factory, XCircle } from 'lucide-react';
+import { FileDown, Loader2, Package, Weight, Activity, CheckCircle2, AlertTriangle, Factory, XCircle, FileSpreadsheet, Ruler } from 'lucide-react';
+import { useObras } from '@/contexts/ERPContext';
+import { CRITERIOS_PRODUZIDAS, pecasProduzidasPorObra, fmtMetros } from '@/services/relatorioPecasProduzidas';
 import { resumoProducao, bloqueioFabricacao, fabricabilidadePecas, estadoProducao } from '@/services/relatorioProducao';
 import { resumoMaterialObra, enriquecerNecessarioBOM } from '@/services/estoqueAnalytics';
 // Geradores de PDF (jsPDF ~150 KB gzip) carregados sob demanda no clique.
@@ -20,6 +22,11 @@ const fmtPeso = (kg) => (Number(kg) || 0).toLocaleString('pt-BR', { maximumFract
 export default function RelatorioProducaoCard({ pecas = [], obra = null, estoque = [] }) {
   const [gerando, setGerando] = useState(false);
   const [gerandoFab, setGerandoFab] = useState(false);
+  const [gerandoProd, setGerandoProd] = useState(null);
+  const [criterio, setCriterio] = useState('fabricadas');
+  const { obras: listaObras = [] } = useObras() || {};
+  // Prévia do relatório de peças produzidas (mesmo motor do arquivo)
+  const produzidas = useMemo(() => pecasProduzidasPorObra(pecas, { criterio, obras: listaObras }), [pecas, criterio, listaObras]);
   const [logoDataUrl, setLogoDataUrl] = useState(null);
   // BOM (materiais_corte) da obra → "necessário/falta" derivado da fonte completa
   // (mesma base da página de Estoque), em vez do estoque.pedido (seed parcial).
@@ -92,6 +99,19 @@ export default function RelatorioProducaoCard({ pecas = [], obra = null, estoque
     } finally { setGerandoFab(false); }
   };
 
+  const exportarProduzidas = async (formato) => {
+    if (!produzidas.total.marcas) { toast.error('Nenhuma peça produzida no critério escolhido'); return; }
+    setGerandoProd(formato);
+    try {
+      const { exportarPecasProduzidas } = await import('@/services/exportarPecasProduzidas');
+      const rotulo = obra ? `${obra.codigo ? obra.codigo + ' ' : ''}${obra.nome || ''}`.trim() : 'Todas as obras';
+      await exportarPecasProduzidas({ pecas, obras: listaObras, criterio, formatos: [formato], rotulo, logoDataUrl });
+      toast.success(`Peças produzidas exportadas (${formato.toUpperCase()}): ${produzidas.total.marcas} marcas · ${fmtMetros(produzidas.total.metros)}`);
+    } catch (e) {
+      toast.error('Erro ao exportar: ' + (e.message || e));
+    } finally { setGerandoProd(null); }
+  };
+
   return (
     <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -114,6 +134,34 @@ export default function RelatorioProducaoCard({ pecas = [], obra = null, estoque
             Relatório de Produção
           </button>
         </div>
+      </div>
+
+      {/* Exportar peças produzidas por obra (com comprimento) */}
+      <div className="mt-3 rounded-lg border border-cyan-700/40 bg-cyan-950/20 p-3" data-testid="exportar-pecas-produzidas">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-cyan-200">
+            <Ruler className="w-4 h-4" /> Peças produzidas por obra
+          </div>
+          <select value={criterio} onChange={(e) => setCriterio(e.target.value)} aria-label="Critério de peça produzida"
+            className="rounded-md border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-200">
+            {Object.entries(CRITERIOS_PRODUZIDAS).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
+          </select>
+          <div className="ml-auto flex gap-2">
+            <button type="button" onClick={() => exportarProduzidas('xlsx')} disabled={!!gerandoProd}
+              className="flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50">
+              {gerandoProd === 'xlsx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />} Excel
+            </button>
+            <button type="button" onClick={() => exportarProduzidas('pdf')} disabled={!!gerandoProd}
+              className="flex items-center gap-1.5 rounded-md bg-cyan-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-50">
+              {gerandoProd === 'pdf' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />} PDF
+            </button>
+          </div>
+        </div>
+        <p className="mt-1.5 text-[11px] text-slate-400">
+          {fmtNum(produzidas.total.marcas)} marcas · {fmtNum(produzidas.total.unidades)} un · <span className="text-cyan-300">{fmtMetros(produzidas.total.metros)}</span> · {fmtPeso(produzidas.total.pesoKg)}
+          {produzidas.obras.length > 1 && ` · ${produzidas.obras.length} obras`}
+          {produzidas.total.unidadesSemComprimento > 0 && <span className="text-amber-300"> · {fmtNum(produzidas.total.unidadesSemComprimento)} un sem comprimento cadastrado</span>}
+        </p>
       </div>
 
       {/* Fabricabilidade: já fabricado × consegue × não consegue (reparte o material entregue) */}
@@ -143,7 +191,7 @@ export default function RelatorioProducaoCard({ pecas = [], obra = null, estoque
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
         <Mini icon={Package} label="Peças" value={fmtNum(resumo.totalPecas)} sub={`${fmtNum(resumo.totalQtd)} un`} />
-        <Mini icon={Weight} label="Peso total" value={fmtPeso(resumo.totalPeso)} />
+        <Mini icon={Weight} label="Peso total" value={fmtPeso(resumo.totalPeso)} sub={resumo.totalMetros > 0 ? `${fmtMetros(resumo.totalMetros)} lineares` : undefined} />
         <Mini icon={CheckCircle2} label="Concluído" value={fmtPeso(resumo.pesoConcluido)} tone="text-emerald-400" />
         <Mini icon={Activity} label="Progresso" value={`${resumo.progressoPct}%`} tone="text-orange-400" />
       </div>
@@ -207,6 +255,7 @@ export default function RelatorioProducaoCard({ pecas = [], obra = null, estoque
             <div className="flex-1 h-2 bg-slate-700/60 rounded-full overflow-hidden">
               <div className="h-full rounded-full" style={{ width: `${e.pct}%`, background: e.cor }} />
             </div>
+            <span className="w-20 text-right text-slate-500">{e.metros > 0 ? fmtMetros(e.metros) : ''}</span>
             <span className="w-24 text-right text-slate-400">{fmtPeso(e.peso)}</span>
             <span className="w-16 text-right text-slate-500">{fmtNum(e.pecas)} pç</span>
           </div>
