@@ -50,7 +50,8 @@ import { podeIniciarFabricacao } from '@/services/fluxoIntegrado';
 import FluxoObraPainel from '@/components/fluxo/FluxoObraPainel';
 import ComprimentoPeca from '@/components/producao/ComprimentoPeca';
 import ImportarComprimentosDialog from '@/components/producao/ImportarComprimentosDialog';
-import { Ruler } from 'lucide-react';
+import ImportarComposicaoDialog from '@/components/fluxo/ImportarComposicaoDialog';
+import { Ruler, Layers as LayersIcon } from 'lucide-react';
 import { hojeLocalISO } from '@/utils/financeiroCalc';
 import { idsEstoqueDoEscopo } from '@/lib/gruposEstoque';
 
@@ -154,6 +155,7 @@ export default function KanbanProducaoIntegrado() {
   const [busca, setBusca] = useState('');
   const [conjuntoSelecionado, setConjuntoSelecionado] = useState(null);
   const [importComprAberto, setImportComprAberto] = useState(false);
+  const [importCompAberto, setImportCompAberto] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   // Estados para modal de edição por unidade
   const [modalEdicaoAberto, setModalEdicaoAberto] = useState(false);
@@ -1097,6 +1099,18 @@ export default function KanbanProducaoIntegrado() {
           </Button>
           <Button
             variant="outline"
+            className="border-violet-700/60 text-violet-300 hover:bg-violet-900/20"
+            title="Importar a composição das marcas por planilha: Marca × Posição × Qtd por unidade"
+            onClick={() => {
+              if (!obraAtual) { toast.error('Selecione UMA obra no seletor do topo para importar a composição.'); return; }
+              setImportCompAberto(true);
+            }}
+          >
+            <LayersIcon className="h-4 w-4 mr-2" />
+            Importar composição
+          </Button>
+          <Button
+            variant="outline"
             className="border-purple-700/50 text-purple-300 hover:bg-purple-900/20"
             onClick={() => {
               setPecasLancamento(producaoFabrica);
@@ -1126,6 +1140,16 @@ export default function KanbanProducaoIntegrado() {
         obra={(obras || []).find((o) => o.id === obraAtual) || null}
         pecasObra={(pecasSupabase || []).filter((p) => (p.obraId || p.obra_id) === obraAtual)}
         onImportado={() => reloadPecas?.()}
+      />
+
+      <ImportarComposicaoDialog
+        open={importCompAberto}
+        onOpenChange={setImportCompAberto}
+        obra={(obras || []).find((o) => o.id === obraAtual) || null}
+        pecasObra={(pecasSupabase || []).filter((p) => (p.obraId || p.obra_id) === obraAtual)}
+        cortes={(fluxoObra.cortes || []).filter((c) => c.obra_id === obraAtual)}
+        composicaoAtual={(fluxoObra.composicao || []).filter((c) => c.obra_id === obraAtual)}
+        onImportado={() => fluxoObra.recarregar?.()}
       />
 
       {/* Relatório de Produção (card + PDF completo) */}

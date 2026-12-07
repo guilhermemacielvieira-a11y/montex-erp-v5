@@ -16,6 +16,7 @@ import { useFluxoIntegrado } from '../hooks/useFluxoIntegrado';
 import { marcasPorPosicao } from '../services/fluxoIntegrado';
 import FluxoObraPainel from '../components/fluxo/FluxoObraPainel';
 import ImportarPosicoesDialog from '../components/fluxo/ImportarPosicoesDialog';
+import ImportarComposicaoDialog from '../components/fluxo/ImportarComposicaoDialog';
 import ExigeObra from '../components/erp/ExigeObra';
 import { FuncionarioSelectorModal } from '../components/kanban/FuncionarioSelectorModal';
 // LancamentoProducaoModal removido — o lançamento de funcionário no Corte é
@@ -95,7 +96,7 @@ const ESTOQUE_CONF = {
 // Geral/grupo obraAtual é null → aviso <ExigeObra/>, sem chamar o hook de dados
 // (nenhum hook é executado condicionalmente dentro do quadro).
 export default function KanbanCortePage() {
-  const { obraAtual } = useObras();
+  const { obraAtual, obras } = useObras();
   if (!obraAtual) {
     return (
       <div className="p-6">
@@ -120,6 +121,7 @@ function KanbanCorteBoard({ obraAtual }) {
   const pecasDaObra = useMemo(() => pecasObraAtual.filter(p => p.obraId === obraAtual), [pecasObraAtual, obraAtual]);
   const fluxo = useFluxoIntegrado({ obraIds: [obraAtual], pecas: pecasDaObra, cortes: rawItems });
   const [importarAberto, setImportarAberto] = useState(false);
+  const [importarCompAberto, setImportarCompAberto] = useState(false);
   const liberacaoObra = useMemo(
     () => new Map([...fluxo.liberacao.values()].filter(g => g.obraId === obraAtual).map(g => [g.marca, g])),
     [fluxo.liberacao, obraAtual]);
@@ -553,6 +555,17 @@ function KanbanCorteBoard({ obraAtual }) {
             }}
           >
             📥 Importar posições
+          </button>
+
+          <button
+            onClick={() => setImportarCompAberto(true)}
+            title="Importar só a composição das marcas (Marca × Posição × Qtd por unidade), sem mexer na lista de corte"
+            style={{
+              background: '#2e1065', border: '1px solid #8b5cf6', borderRadius: 12,
+              padding: '10px 16px', cursor: 'pointer', color: '#c4b5fd', fontSize: 13, fontWeight: 600
+            }}
+          >
+            🧩 Importar composição
           </button>
 
           {conciliaveis.length > 0 && (
@@ -1491,6 +1504,16 @@ function KanbanCorteBoard({ obraAtual }) {
       `}</style>
 
       {/* LancamentoProducaoModal removido — corte usa só o FuncionarioSelectorModal abaixo */}
+
+      <ImportarComposicaoDialog
+        open={importarCompAberto}
+        onOpenChange={setImportarCompAberto}
+        obra={(obras || []).find((o) => o.id === obraAtual) || { id: obraAtual }}
+        pecasObra={pecasDaObra}
+        cortes={rawItems}
+        composicaoAtual={(fluxo.composicao || []).filter((c) => c.obra_id === obraAtual)}
+        onImportado={() => aposOperacao()}
+      />
 
       <ImportarPosicoesDialog
         open={importarAberto}
