@@ -152,7 +152,7 @@ export function marcasDaObra(pecas = []) {
  * @param {Array} p.pecas       pecas_producao da obra (marca, quantidade, etapa, id, tipo, peso_total)
  * @param {Array} p.cortes      materiais_corte da obra (id, marca=POS, quantidade, status_corte, peca_id, peso_teorico)
  * @param {Array} p.composicao  composicao_marcas da obra (marca, pos, qtd_por_unidade)
- * @returns {Map<marca, object>} por marca: composicao ('importada'|'automatica'|'sem'),
+ * @returns {Map<marca, object>} por marca: composicao ('importada'|'estimada'|'automatica'|'sem'),
  *   posicoes[], unidadesLiberadas, liberadasAguardando, pctCorte, status
  *   status: 'em_producao' | 'liberada' | 'parcial' | 'aguardando_corte' | 'sem_composicao'
  */
@@ -177,7 +177,9 @@ export function liberacaoMarcas({ pecas = [], cortes = [], composicao = [] } = {
 
   // Composição de cada marca
   const comp = new Map();
+  const compEstimada = new Set(); // marcas cuja composição é ESTIMADA (sem a lista do Tekla)
   for (const r of composicao) {
+    if (r.origem === 'estimada') compEstimada.add(normCodigo(r.marca));
     const m = normCodigo(r.marca);
     const k = normCodigo(r.pos);
     if (!m || !k) continue;
@@ -188,7 +190,7 @@ export function liberacaoMarcas({ pecas = [], cortes = [], composicao = [] } = {
     comp.set(m, lista);
   }
   for (const g of marcas.values()) {
-    if (comp.has(g.marca)) { g.composicao = 'importada'; g.lista = comp.get(g.marca); continue; }
+    if (comp.has(g.marca)) { g.composicao = compEstimada.has(g.marca) ? 'estimada' : 'importada'; g.lista = comp.get(g.marca); continue; }
     let k = pos.has(g.marca) ? g.marca : null;
     if (!k) for (const b of g.baseIds) if (posPorPecaId.has(b)) { k = posPorPecaId.get(b); break; }
     if (k) {
