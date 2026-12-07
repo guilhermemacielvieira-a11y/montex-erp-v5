@@ -49,6 +49,8 @@ import { useFluxoIntegrado } from '@/hooks/useFluxoIntegrado';
 import { podeIniciarFabricacao } from '@/services/fluxoIntegrado';
 import FluxoObraPainel from '@/components/fluxo/FluxoObraPainel';
 import ComprimentoPeca from '@/components/producao/ComprimentoPeca';
+import ImportarComprimentosDialog from '@/components/producao/ImportarComprimentosDialog';
+import { Ruler } from 'lucide-react';
 import { hojeLocalISO } from '@/utils/financeiroCalc';
 import { idsEstoqueDoEscopo } from '@/lib/gruposEstoque';
 
@@ -151,6 +153,7 @@ export default function KanbanProducaoIntegrado() {
   const [tipoFiltro, setTipoFiltro] = useState('todos');
   const [busca, setBusca] = useState('');
   const [conjuntoSelecionado, setConjuntoSelecionado] = useState(null);
+  const [importComprAberto, setImportComprAberto] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   // Estados para modal de edição por unidade
   const [modalEdicaoAberto, setModalEdicaoAberto] = useState(false);
@@ -1082,6 +1085,18 @@ export default function KanbanProducaoIntegrado() {
           </Button>
           <Button
             variant="outline"
+            className="border-cyan-700/60 text-cyan-300 hover:bg-cyan-900/20"
+            title="Importar o comprimento das peças (marcas) por planilha: Marca + Comprimento"
+            onClick={() => {
+              if (!obraAtual) { toast.error('Selecione UMA obra no seletor do topo para importar comprimentos.'); return; }
+              setImportComprAberto(true);
+            }}
+          >
+            <Ruler className="h-4 w-4 mr-2" />
+            Importar comprimentos
+          </Button>
+          <Button
+            variant="outline"
             className="border-purple-700/50 text-purple-300 hover:bg-purple-900/20"
             onClick={() => {
               setPecasLancamento(producaoFabrica);
@@ -1104,6 +1119,14 @@ export default function KanbanProducaoIntegrado() {
           </Button>
         </div>
       </div>
+
+      <ImportarComprimentosDialog
+        open={importComprAberto}
+        onOpenChange={setImportComprAberto}
+        obra={(obras || []).find((o) => o.id === obraAtual) || null}
+        pecasObra={(pecasSupabase || []).filter((p) => (p.obraId || p.obra_id) === obraAtual)}
+        onImportado={() => reloadPecas?.()}
+      />
 
       {/* Relatório de Produção (card + PDF completo) */}
       <RelatorioProducaoCard
