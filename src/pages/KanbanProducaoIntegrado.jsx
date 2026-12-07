@@ -48,6 +48,7 @@ import { getCroquiByMarca } from '@/data/croquiDatabase';
 import { useFluxoIntegrado } from '@/hooks/useFluxoIntegrado';
 import { podeIniciarFabricacao } from '@/services/fluxoIntegrado';
 import FluxoObraPainel from '@/components/fluxo/FluxoObraPainel';
+import ComprimentoPeca from '@/components/producao/ComprimentoPeca';
 import { hojeLocalISO } from '@/utils/financeiroCalc';
 import { idsEstoqueDoEscopo } from '@/lib/gruposEstoque';
 
@@ -243,6 +244,10 @@ export default function KanbanProducaoIntegrado() {
         quantidade: peca.quantidade || 1,
         pesoTotal: peca.pesoTotal || peca.peso || 0,
         pesoUnitario: peca.quantidade > 0 ? (peca.pesoTotal || peca.peso || 0) / peca.quantidade : 0,
+        // Comprimento por unidade (mm) — lista de corte / cadastro da peça
+        comprimento: Number(peca.comprimento) > 0 ? Number(peca.comprimento) : null,
+        comprimentoTotalM: Number(peca.comprimento) > 0 ? Math.round(Number(peca.comprimento) * (peca.quantidade || 1) / 10) / 100 : null,
+        perfil: peca.perfil || '',
         material: peca.material || peca.perfil || '',
         prioridade: peca.prioridade || 'normal',
         status,
@@ -1055,6 +1060,8 @@ export default function KanbanProducaoIntegrado() {
                 { header: 'Conjunto', key: 'conjunto' },
                 { header: 'Descrição', key: 'descricao' },
                 { header: 'Quantidade', key: 'quantidade' },
+                { header: 'Comprimento un. (mm)', key: 'comprimento' },
+                { header: 'Comprimento total (m)', key: 'comprimentoTotalM' },
                 { header: 'Peso Unitário (kg)', key: 'pesoUnitario' },
                 { header: 'Peso Total (kg)', key: 'pesoTotal' },
                 { header: 'Valor Unit. (R$)', key: 'valorUnitario' },
@@ -2071,6 +2078,14 @@ export default function KanbanProducaoIntegrado() {
                     <p className="text-slate-400 text-sm flex items-center gap-1"><Building2 className="h-4 w-4" /> Obra</p>
                     <p className="text-white font-medium">{conjuntoSelecionado.obraNome}</p>
                   </div>
+
+                  <ComprimentoPeca
+                    obraId={conjuntoSelecionado.obraId}
+                    marca={conjuntoSelecionado.marca || conjuntoSelecionado.conjunto}
+                    comprimento={conjuntoSelecionado.comprimento}
+                    quantidade={conjuntoSelecionado.quantidade}
+                    onSalvo={(mm) => { setConjuntoSelecionado((c) => (c ? { ...c, comprimento: mm } : c)); reloadPecas?.(); }}
+                  />
 
                   {/* Detalhamento EM - Desenho Técnico */}
                   {(() => {

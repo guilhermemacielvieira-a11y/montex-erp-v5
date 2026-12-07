@@ -24,6 +24,10 @@ export const CATALOGO = [
     descricao: 'PDF para o cliente: progresso geral, peso por etapa, materiais e o detalhe das peças por etapa da obra selecionada no topo.',
   },
   {
+    id: 'pecas_produzidas', titulo: 'Peças produzidas por obra', formatos: ['xlsx', 'pdf'], exigeObra: false, area: 'Produção',
+    descricao: 'Planilha e PDF com as marcas fabricadas (entraram em pintura) de cada obra do escopo: quantidade, comprimento por unidade (mm), metros lineares e peso, com subtotal por obra.',
+  },
+  {
     id: 'fabricabilidade', titulo: 'Fabricabilidade', formatos: ['pdf'], exigeObra: true, area: 'Produção',
     descricao: 'PDF com as marcas que já podem ser fabricadas e as que estão travadas por falta de material (necessário × entregue no estoque da obra).',
   },

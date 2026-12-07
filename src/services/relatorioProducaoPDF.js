@@ -18,6 +18,8 @@ const STATUS_MAT = {
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 // Peso SEMPRE em kg (sem conversão para toneladas) — padronizado com a planilha.
 const fmtPeso = (kg) => (Number(kg) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' kg';
+const fmtMm = (mm) => (mm > 0 ? `${fmtNum(mm)} mm` : '—');
+const fmtM = (m) => (m > 0 ? `${(Number(m) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m` : '—');
 export const DETALHE_CAP = 40; // limite padrão de peças por etapa no detalhe
 const hexRgb = (hex) => {
   const h = String(hex || '#64748b').replace('#', '');
@@ -139,6 +141,7 @@ export function montarRelatorioProducaoDoc(pecas, obra, { data, cliente, estoque
     ['Peças', fmtNum(resumo.totalPecas)],
     ['Quantidade', fmtNum(resumo.totalQtd)],
     ['Peso total', fmtPeso(resumo.totalPeso)],
+    ['Metros lineares', fmtM(resumo.totalMetros)],
     ['Concluído', fmtPeso(resumo.pesoConcluido)],
     ['Progresso', `${resumo.progressoPct}%`],
   ];
@@ -201,15 +204,21 @@ export function montarRelatorioProducaoDoc(pecas, obra, { data, cliente, estoque
   // Tabela por etapa
   doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text('Resumo por etapa', M, y); y += 3; doc.setFont(undefined, 'normal');
   const colsEtapa = [
-    { k: 'etapa', label: 'Etapa', x: M, w: 62 },
-    { k: 'pecas', label: 'Peças', x: M + 62, w: 22, align: 'right' },
-    { k: 'qtd', label: 'Qtd', x: M + 84, w: 26, align: 'right' },
-    { k: 'peso', label: 'Peso', x: M + 110, w: 45, align: 'right' },
-    { k: 'pct', label: '% peso', x: M + 155, w: 35, align: 'right' },
+    { k: 'etapa', label: 'Etapa', x: M, w: 56 },
+    { k: 'pecas', label: 'Peças', x: M + 56, w: 20, align: 'right' },
+    { k: 'qtd', label: 'Qtd', x: M + 76, w: 22, align: 'right' },
+    { k: 'metros', label: 'Metros', x: M + 98, w: 30, align: 'right' },
+    { k: 'peso', label: 'Peso', x: M + 128, w: 36, align: 'right' },
+    { k: 'pct', label: '% peso', x: M + 164, w: 26, align: 'right' },
   ];
   y = drawTable(doc, colsEtapa, resumo.porEtapa.map((e) => ({
-    etapa: e.label, pecas: fmtNum(e.pecas), qtd: fmtNum(e.qtd), peso: fmtPeso(e.peso), pct: `${e.pct}%`,
+    etapa: e.label, pecas: fmtNum(e.pecas), qtd: fmtNum(e.qtd), metros: fmtM(e.metros), peso: fmtPeso(e.peso), pct: `${e.pct}%`,
   })), y);
+  if (resumo.qtdSemComprimento > 0) {
+    doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
+    doc.text(`Metros = comprimento × quantidade · ${fmtNum(resumo.qtdSemComprimento)} un sem comprimento cadastrado (marcas compostas sem composição) ficam fora dos metros.`, M, y);
+    y += 4;
+  }
 
   // ===== Material da obra — Necessário × Entregue =====
   if (material.linhas.length) {
@@ -346,22 +355,25 @@ export function montarRelatorioProducaoDoc(pecas, obra, { data, cliente, estoque
 
   // Detalhe por etapa (dados de produção)
   const colsD = [
-    { k: 'marca', label: 'Marca', x: M, w: 30 },
-    { k: 'perfil', label: 'Perfil', x: M + 30, w: 36 },
-    { k: 'material', label: 'Material', x: M + 66, w: 30 },
-    { k: 'tipo', label: 'Tipo', x: M + 96, w: 34 },
-    { k: 'qtd', label: 'Qtd', x: M + 130, w: 20, align: 'right' },
-    { k: 'peso', label: 'Peso', x: M + 150, w: 40, align: 'right' },
+    { k: 'marca', label: 'Marca', x: M, w: 24 },
+    { k: 'perfil', label: 'Perfil', x: M + 24, w: 32 },
+    { k: 'material', label: 'Material', x: M + 56, w: 22 },
+    { k: 'tipo', label: 'Tipo', x: M + 78, w: 26 },
+    { k: 'qtd', label: 'Qtd', x: M + 104, w: 14, align: 'right' },
+    { k: 'comp', label: 'Compr. un.', x: M + 118, w: 22, align: 'right' },
+    { k: 'metros', label: 'Compr. total', x: M + 140, w: 22, align: 'right' },
+    { k: 'peso', label: 'Peso', x: M + 162, w: 28, align: 'right' },
   ];
   grupos.forEach((g) => {
     doc.addPage(); y = M;
     doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.setTextColor(15, 23, 42);
-    doc.text(`Peças — ${g.label}  (${fmtNum(g.itens.length)} · ${fmtPeso(g.itens.reduce((s, i) => s + i.peso, 0))})`, M, y);
+    const mEtapa = g.itens.reduce((s, i) => s + (i.metros || 0), 0);
+    doc.text(`Peças — ${g.label}  (${fmtNum(g.itens.length)} · ${fmtPeso(g.itens.reduce((s, i) => s + i.peso, 0))}${mEtapa > 0 ? ` · ${fmtM(mEtapa)}` : ''})`, M, y);
     y += 4; doc.setFont(undefined, 'normal');
     const itens = g.itens.slice(0, cap);
     y = drawTable(doc, colsD, itens.map((it) => ({
       marca: it.marca, perfil: it.perfil, material: it.material, tipo: it.tipo,
-      qtd: fmtNum(it.quantidade), peso: fmtPeso(it.peso),
+      qtd: fmtNum(it.quantidade), comp: fmtMm(it.comprimento), metros: fmtM(it.metros), peso: fmtPeso(it.peso),
     })), y);
     if (g.itens.length > cap) {
       doc.setFontSize(8); doc.setTextColor(100, 116, 139);

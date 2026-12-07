@@ -40,6 +40,10 @@ export function etapaPeca(p) {
   return 'aguardando';
 }
 export function qtdPeca(p) { return num(pick(p, 'quantidade', 'qtd')) || 0; }
+/** Comprimento por unidade em mm (0 = não cadastrado). */
+export function comprimentoPeca(p) { return num(pick(p, 'comprimento', 'comprimento_mm', 'comprimentoMm')); }
+/** Metros lineares da linha (comprimento × quantidade). */
+export function metrosPeca(p) { const c = comprimentoPeca(p); return c > 0 ? (c * qtdPeca(p)) / 1000 : 0; }
 export function pesoPeca(p) {
   const pt = num(pick(p, 'pesoTotal', 'peso_total'));
   if (pt > 0) return pt;
@@ -50,22 +54,27 @@ export function pesoPeca(p) {
 
 // Resumo geral + por etapa + progresso ponderado (por peso).
 export function resumoProducao(pecas = []) {
-  const porEtapa = ETAPAS_REL.map((e) => ({ ...e, pecas: 0, qtd: 0, peso: 0 }));
+  const porEtapa = ETAPAS_REL.map((e) => ({ ...e, pecas: 0, qtd: 0, peso: 0, metros: 0, qtdSemComprimento: 0 }));
   const idx = Object.fromEntries(porEtapa.map((e, i) => [e.key, i]));
-  let totalPeso = 0, totalQtd = 0, pesoPonderado = 0;
+  let totalPeso = 0, totalQtd = 0, pesoPonderado = 0, totalMetros = 0, qtdSemComprimento = 0;
   (pecas || []).forEach((p) => {
     const ek = etapaPeca(p);
     const linha = porEtapa[idx[ek]];
     const peso = pesoPeca(p), q = qtdPeca(p);
     linha.pecas += 1; linha.qtd += q; linha.peso = r2(linha.peso + peso);
+    const m = metrosPeca(p);
+    if (m > 0) { linha.metros += m; totalMetros += m; } else { linha.qtdSemComprimento += q; qtdSemComprimento += q; }
     totalPeso += peso; totalQtd += q;
     pesoPonderado += peso * (ETAPA_BY_KEY[ek].ordem / ETAPA_MAX);
   });
-  porEtapa.forEach((e) => { e.peso = r2(e.peso); e.pct = totalPeso > 0 ? r2((e.peso / totalPeso) * 100) : 0; });
+  porEtapa.forEach((e) => { e.peso = r2(e.peso); e.metros = r2(e.metros); e.pct = totalPeso > 0 ? r2((e.peso / totalPeso) * 100) : 0; });
   return {
     totalPecas: (pecas || []).length,
     totalQtd,
     totalPeso: r2(totalPeso),
+    // Metros lineares (comprimento × qtd) — só peças com comprimento cadastrado
+    totalMetros: r2(totalMetros),
+    qtdSemComprimento,
     porEtapa,
     progressoPct: totalPeso > 0 ? r2((pesoPonderado / totalPeso) * 100) : 0,
     // "concluído" = enviado + entregue
@@ -300,6 +309,7 @@ export function fabricabilidadePecas(pecas = [], materialLinhas = []) {
       marca: pick(p, 'marca', 'codigo') || '—', perfil,
       material: pick(p, 'material') || '', tipo: pick(p, 'tipo', 'peca') || '',
       quantidade: q, peso, pesoUnit: q > 0 ? peso / q : peso, etapa: etapaPeca(p),
+      comprimento: comprimentoPeca(p) || null,
     };
     const chave = chaveDe(perfil);
     if (!grupos.has(chave)) grupos.set(chave, []);
@@ -399,6 +409,8 @@ export function pecasPorEtapa(pecas = []) {
       material: pick(p, 'material') || '',
       tipo: pick(p, 'tipo', 'peca') || '',
       quantidade: qtdPeca(p),
+      comprimento: comprimentoPeca(p) || null,
+      metros: metrosPeca(p) ? r2(metrosPeca(p)) : null,
       peso: pesoPeca(p),
       responsavel: pick(p, 'responsavel', 'responsável',
         'funcionarioExpedido', 'funcionario_expedido',

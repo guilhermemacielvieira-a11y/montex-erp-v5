@@ -55,7 +55,7 @@ function baixarBlob(conteudo, nome, tipo) {
 }
 
 export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) {
-  const { obras = [], escopoObra, obraAtual, obraAtualData, gruposEstoque = [] } = useObras();
+  const { obras = [], escopoObra, obraAtual, obraAtualData, gruposEstoque = [], obraIdsEscopo = null } = useObras();
   const { pecas = [] } = useProducao();
   const { estoque = [] } = useEstoque();
   const { user } = useAuth() || {};
@@ -68,6 +68,8 @@ export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) 
   const geral = isEscopoGeral(escopoObra);
   const nomeUsuario = user?.nome || user?.name || user?.email || null;
 
+  // Peças do escopo do topo (Geral = todas) — relatório de peças produzidas
+  const pecasEscopo = useMemo(() => (obraIdsEscopo ? pecas.filter((p) => obraIdsEscopo.includes(obraDe(p))) : pecas), [pecas, obraIdsEscopo]);
   const pecasObra = useMemo(() => (obraAtual ? pecas.filter((p) => obraDe(p) === obraAtual) : []), [pecas, obraAtual]);
   // Obra membro de grupo de estoque (ex.: GRUPO AÇO) usa o saldo do grupo
   const estoqueObra = useMemo(() => {
@@ -98,10 +100,11 @@ export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) 
     if (item.exigeObra && !obraAtual) return 'Selecione UMA obra no seletor do topo (em Geral ou grupo este relatório não se aplica).';
     if ((item.id === 'producao' || item.id === 'fabricabilidade') && !pecasObra.length) return 'A obra selecionada não tem peças cadastradas.';
     if (item.id === 'fabricabilidade' && !estoqueObra.length) return 'A obra selecionada não tem estoque cadastrado.';
+    if (item.id === 'pecas_produzidas' && !pecasEscopo.length) return 'Sem peças no escopo do topo.';
     if (item.id === 'estoque' && !(dados?.suprimentos?.itens || []).length) return 'Sem itens de estoque no escopo.';
     if (item.id === 'executivo' && dados?.carregando && !dados?.atualizadoEm) return 'Carregando o histórico de produção…';
     return null;
-  }, [obraAtual, pecasObra.length, estoqueObra.length, dados?.suprimentos?.itens, dados?.carregando, dados?.atualizadoEm]);
+  }, [obraAtual, pecasObra.length, pecasEscopo.length, estoqueObra.length, dados?.suprimentos?.itens, dados?.carregando, dados?.atualizadoEm]);
 
   const gerar = useCallback(async (item) => {
     setGerando(item.id);
@@ -133,6 +136,19 @@ export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) 
             resumo: { pecas: pecasObra.length, kg: Math.round(kg), itens_estoque: estoqueObra.length, fabricaveis: fab?.resumo?.nFabricaveis ?? null, nao_fabricaveis: fab?.resumo?.nNaoFabricaveis ?? null },
           });
         }
+        return;
+      }
+
+      if (item.id === 'pecas_produzidas') {
+        const { exportarPecasProduzidas } = await import('@/services/exportarPecasProduzidas');
+        const { fmtMetros } = await import('@/services/relatorioPecasProduzidas');
+        const logoDataUrl = await carregarLogo();
+        const rel = await exportarPecasProduzidas({ pecas: pecasEscopo, obras, criterio: 'fabricadas', formatos: item.formatos, rotulo, logoDataUrl });
+        toast.success(`Peças produzidas: ${rel.total.marcas} marcas · ${fmtMetros(rel.total.metros)} (Excel + PDF)`);
+        await registrar({
+          tipo: 'pecas_produzidas', titulo: `Peças produzidas — ${rotulo}`, formato: 'xlsx', parametros: { criterio: 'fabricadas', formatos: item.formatos },
+          resumo: { obras: rel.obras.length, marcas: rel.total.marcas, unidades: rel.total.unidades, metros: rel.total.metros, kg: rel.total.pesoKg, un_sem_comprimento: rel.total.unidadesSemComprimento },
+        });
         return;
       }
 
@@ -207,7 +223,7 @@ export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) 
     } finally {
       setGerando(null);
     }
-  }, [obraAtual, obraAtualData, geral, rotulo, estoqueObra, pecasObra, dados, incluirIA, nomeUsuario, registrar, alertas, statusDe]);
+  }, [obraAtual, obraAtualData, geral, rotulo, estoqueObra, pecasObra, pecasEscopo, obras, dados, incluirIA, nomeUsuario, registrar, alertas, statusDe]);
 
   const descricaoExtra = (item) => {
     if (item.id === 'financeiro') return regraFinanceiro(!!dados?.financeiro?.geralEmpresa);
@@ -269,7 +285,7 @@ export default function AbaGerar({ dados, tipoDestacado = null, onRegistrado }) 
                   onClick={() => gerar(item)}
                 >
                   {ocupado ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
-                  {ocupado ? 'Gerando…' : `Gerar ${item.formatos[0].toUpperCase()}`}
+                  {ocupado ? 'Gerando…' : `Gerar ${item.formatos.map((f) => f.toUpperCase()).join(' + ')}`}
                 </button>
               </div>
             </Painel>
