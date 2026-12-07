@@ -2714,7 +2714,7 @@ function PosicoesMarca({ info }) {
     <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4">
       <div className="flex items-center justify-between mb-2">
         <p className="text-cyan-400 text-sm font-medium flex items-center gap-1">
-          <Layers className="h-4 w-4" /> Posições de corte {info.composicao === 'automatica' && <span className="text-[10px] text-slate-400">(peça única)</span>}
+          <Layers className="h-4 w-4" /> Posições de corte {info.composicao === 'automatica' && <span className="text-[10px] text-slate-400">(peça única)</span>}{info.composicao === 'estimada' && <span className="text-[10px] text-amber-300" title="Estimada pela lista de corte e perfil principal (sem a lista de conjuntos do Tekla). A importação da composição real substitui.">(estimada)</span>}
         </p>
         <span className={`text-xs font-mono ${st.cls}`}>{info.pctCorte ?? 0}% · {st.txt}</span>
       </div>

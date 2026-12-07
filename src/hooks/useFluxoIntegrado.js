@@ -60,7 +60,7 @@ export function useFluxoIntegrado({ obraIds = null, pecas = [], cortes: cortesEx
     try {
       const tarefas = [
         !buscaCortes ? Promise.resolve(null) : paginado('materiais_corte', COLS_CORTE, ids),
-        paginado('composicao_marcas', 'obra_id,marca,pos,qtd_por_unidade', ids).catch(() => { setSemTabela(true); return []; }),
+        paginado('composicao_marcas', 'obra_id,marca,pos,qtd_por_unidade,origem', ids).catch(() => { setSemTabela(true); return []; }),
         obraUnica
           ? supabase.rpc('fluxo_material_obra', { p_obra_id: obraUnica }).then(({ data, error }) => (error ? null : data))
           : Promise.resolve(null),
