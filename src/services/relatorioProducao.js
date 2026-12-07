@@ -412,6 +412,7 @@ export function pecasPorEtapa(pecas = []) {
       comprimento: comprimentoPeca(p) || null,
       metros: metrosPeca(p) ? r2(metrosPeca(p)) : null,
       peso: pesoPeca(p),
+      pesoUnit: qtdPeca(p) > 0 ? r2(pesoPeca(p) / qtdPeca(p)) : pesoPeca(p),
       responsavel: pick(p, 'responsavel', 'responsável',
         'funcionarioExpedido', 'funcionario_expedido',
         'funcionarioPintura', 'funcionario_pintura',
