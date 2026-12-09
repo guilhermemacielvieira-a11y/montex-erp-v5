@@ -35,7 +35,7 @@ export function eventosProducao(transicoes = [], expedicoes = []) {
     if (ordemFluxo(t.para) <= ordemFluxo(t.de)) return; // retrocesso não é produção
     if (!(t.kg > 0)) return; // excedente (já concluída antes)
     out.push({
-      setor: t.de, data: t.data, kg: t.kg, qtd: t.qtd, obraId: t.obraId, pecaId: t.pecaId,
+      setor: t.de, para: t.para, data: t.data, kg: t.kg, qtd: t.qtd, obraId: t.obraId, pecaId: t.pecaId,
       marca: t.marca, tipo: t.tipo || 'Sem tipo', funcionario: t.funcionario, funcionarioId: t.funcionarioId || null,
     });
   });
@@ -204,6 +204,8 @@ export function perfilDiaSemana(eventos = [], { ini, fim } = {}) {
 /**
  * Progresso e previsão por obra (fotografia atual + ritmo recente).
  * Ritmo = kg de peça pronta (pintura concluída) por semana nas últimas 4 semanas.
+ * Obra com pintura EXTERNA (obra.pinturaExterna): peça pronta da fábrica = saiu
+ * da solda direto para expedido (a pintura é do terceiro).
  */
 export function progressoObras({ obras = [], pecas = [], eventos = [], hoje = new Date() } = {}) {
   const ini4 = somaDias(inicioDoDia(hoje), -27);
@@ -215,7 +217,10 @@ export function progressoObras({ obras = [], pecas = [], eventos = [], hoje = ne
     const total = Object.values(porEtapa).reduce((a, b) => a + b, 0);
     const pronto = ps.filter((p) => fabricaConcluida(p.etapa)).reduce((a, p) => a + pesoPeca(p), 0);
     const emProcesso = porEtapa.fabricacao + porEtapa.solda + porEtapa.pintura;
-    const ritmo4 = eventos.filter((e) => e.obraId === o.id && e.setor === 'pintura' && e.data >= ini4).reduce((a, e) => a + e.kg, 0) / 4;
+    const externa = o.pinturaExterna === true || o.pintura_externa === true;
+    const prontaFabrica = (e) => e.setor === 'pintura'
+      || (externa && e.setor === 'solda' && ordemFluxo(e.para) > ordemFluxo('pintura'));
+    const ritmo4 = eventos.filter((e) => e.obraId === o.id && prontaFabrica(e) && e.data >= ini4).reduce((a, e) => a + e.kg, 0) / 4;
     const restante = Math.max(0, total - pronto);
     const semanas = ritmo4 > 0 ? restante / ritmo4 : null;
     const ultimo = eventos.filter((e) => e.obraId === o.id && e.setor !== 'expedicao').reduce((m, e) => (!m || e.data > m ? e.data : m), null);

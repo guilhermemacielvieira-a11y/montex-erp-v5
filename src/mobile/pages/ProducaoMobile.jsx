@@ -55,7 +55,8 @@ const ETAPAS = [
 const ORDEM = ETAPAS.map(e => e.key);
 // Avanço pela PRODUÇÃO para em Expedido: enviado/entregue só pela Expedição
 // (romaneio) — o banco (RPC mover_etapa) rejeita a transição.
-const proximaEtapa = (etapa) => proximaEtapaProducao(etapa);
+// Obra com pintura externa (obras.pintura_externa): solda → expedido direto.
+const proximaEtapa = (etapa, peca) => proximaEtapaProducao(etapa, { obraId: peca?.obraId || peca?.obra_id });
 const labelDe = (key) => ETAPAS.find(e => e.key === key)?.label || key;
 
 const C_BG = { slate: 'bg-mx-s3/30 border-mx-line', blue: 'bg-blue-500/15 border-blue-500/30', amber: 'bg-mx-teal/15 border-mx-teal/30', purple: 'bg-violet-500/15 border-violet-500/30', orange: 'bg-orange-500/15 border-orange-500/30', yellow: 'bg-yellow-500/15 border-yellow-500/30', emerald: 'bg-emerald-500/15 border-emerald-500/30', green: 'bg-green-500/15 border-green-500/30' };
@@ -150,7 +151,7 @@ export default function ProducaoMobile() {
 
   const avancar = async () => {
     if (!pecaSel || !moverPecaEtapa) return;
-    const prox = proximaEtapa(pecaSel.etapa);
+    const prox = proximaEtapa(pecaSel.etapa, pecaSel);
     if (!prox) {
       toast(normalizarEtapa(pecaSel.etapa) === 'expedido'
         ? 'Envio para a obra é feito pela Expedição (romaneio)'
@@ -182,7 +183,7 @@ export default function ProducaoMobile() {
     }
   };
 
-  const prox = pecaSel ? proximaEtapa(pecaSel.etapa) : null;
+  const prox = pecaSel ? proximaEtapa(pecaSel.etapa, pecaSel) : null;
 
   // ===== Apontamento por bipagem =====
   // Etapas válidas como destino de apontamento (não se aponta p/ 'aguardando';
@@ -334,7 +335,7 @@ export default function ProducaoMobile() {
               />
             )}
             {listaPecas.slice(0, limite).map(p => {
-              const np = proximaEtapa(p.etapa);
+              const np = proximaEtapa(p.etapa, p);
               return (
                 <button
                   key={p.id}

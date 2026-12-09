@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { supabase, supabaseAdmin } from '@/api/supabaseClient';
 import { splitPeca, moverEtapa } from '@/api/producaoRpc';
-import { normalizarEtapa, proximaEtapaProducao, passosAte, validarTransicao } from '@/services/fluxoEtapas';
+import { normalizarEtapa, proximaEtapaProducao, passosAte, validarTransicao, obraTemPinturaExterna } from '@/services/fluxoEtapas';
 import { parseLocalDate } from '@/utils/financeiroCalc';
 import { useEquipes } from '@/contexts/ERPContext';
 
@@ -49,6 +49,16 @@ const ETAPAS = [
 // services/bi/biProducao.normalizarHistorico.
 const NA = '__na__';
 const ETAPAS_COM_NA = ['fabricacao', 'solda', 'pintura'];
+
+// Obra com pintura EXTERNA (terceirizada, obras.pintura_externa): a peça sai
+// da Solda direto para Expedido — a linha de Pintura não aparece.
+const obraDaPeca = (p) => p?.obraId || p?.obra_id || null;
+// Peça que já estava em Pintura antes da mudança segue o fluxo normal.
+const etapasDaPeca = (p) => (
+  obraTemPinturaExterna(obraDaPeca(p)) && String(p?.etapa || '').toLowerCase() !== 'pintura'
+    ? ETAPAS.filter(e => e.key !== 'pintura')
+    : ETAPAS
+);
 
 // Mapeamento etapa → campo funcionario em pecas_producao
 const ETAPA_CAMPO_FUNC = {
@@ -105,11 +115,11 @@ async function lerPecaAtual(client, id) {
 
 // Move a peça INTEIRA até `destino` pela RPC mover_etapa (1 etapa por vez;
 // 'aguardando' passa por 'fabricacao'). Valida o caminho antes de gravar.
-async function moverAte(id, etapaDb, destino, opts) {
+async function moverAte(id, etapaDb, destino, opts, obraId = null) {
   const passos = passosAte(etapaDb, destino);
   let atual = etapaDb;
   for (const passo of passos) {
-    const chk = validarTransicao(atual, passo);
+    const chk = validarTransicao(atual, passo, { obraId });
     if (!chk.ok) throw new Error(chk.motivo);
     atual = passo;
   }
@@ -566,7 +576,8 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
     if (!(await salvarUm(peca, etapa))) return;
 
     // 2. Próxima etapa de PRODUÇÃO (+1). Enviado só pela Expedição.
-    const proxima = proximaEtapaProducao(etapa);
+    const obraPeca = atual.obra_id || obraDaPeca(peca);
+    const proxima = proximaEtapaProducao(etapa, { obraId: obraPeca });
     if (!proxima) {
       toast.success(etapa === 'expedido' ? MSG_ENVIO_EXPEDICAO : 'Etapa final atingida — lançamento gravado ✓');
       onSaved?.();
@@ -579,7 +590,7 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
     try {
       if (qtdMover >= totalDb) {
         // Move toda a peça (RPC mover_etapa — valida o fluxo no banco)
-        await moverAte(originalId, etapaDb, proxima, {});
+        await moverAte(originalId, etapaDb, proxima, {}, obraPeca);
         toast.success(`Peça ${peca.marca || peca.id} (${totalDb}) → ${proxLabel}`);
       } else {
         // SPLIT atômico (RPC split_peca): nova linha com qtdMover na próxima
@@ -661,7 +672,8 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
           const naCasc = !!lan?.nao_aplica && ETAPAS_COM_NA.includes(currentEtapa);
           if (!lan?.funcionario_id && !naCasc) break; // sem responsável aqui → para de cascatear
 
-          const proxEtapa = proximaEtapaProducao(currentEtapa);
+          const obraCasc = fresca.obra_id || obraDaPeca(peca);
+          const proxEtapa = proximaEtapaProducao(currentEtapa, { obraId: obraCasc });
           if (!proxEtapa) {
             if (currentEtapa === 'expedido') avisoEnvio = true;
             break;
@@ -676,7 +688,7 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
               funcionario: naCasc ? undefined : lan.funcionario_id,
               etapaFuncionario: naCasc ? undefined : currentEtapa,
               data: lan.data_producao,
-            });
+            }, obraCasc);
             movsOk++;
           } else {
             const res = await splitPeca(currentId, qtdAvancar, proxEtapa, {
@@ -863,9 +875,10 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
                   {pecasFiltradas.map((peca, pecaIdx) => {
                     const peso = peca.pesoTotal || peca.peso_total || peca.peso || 0;
                     // Quantas etapas desta peça têm funcionário
-                    const atribuidos = ETAPAS.filter(e => lancamentos[chave(peca.id, e.key)]?.funcionario_id || lancamentos[chave(peca.id, e.key)]?.nao_aplica).length;
+                    const ETAPAS_PECA = etapasDaPeca(peca);
+                    const atribuidos = ETAPAS_PECA.filter(e => lancamentos[chave(peca.id, e.key)]?.funcionario_id || lancamentos[chave(peca.id, e.key)]?.nao_aplica).length;
 
-                    return ETAPAS.map((etapa, etapaIdx) => {
+                    return ETAPAS_PECA.map((etapa, etapaIdx) => {
                       const k = chave(peca.id, etapa.key);
                       const lan = lancamentos[k] || {};
                       const naRow = !!lan.nao_aplica && ETAPAS_COM_NA.includes(etapa.key);
@@ -873,7 +886,7 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
                       const isSavingRow = saving[k];
                       const EtapaIcon = etapa.icon;
                       const isFirstEtapa = etapaIdx === 0;
-                      const isLastEtapa = etapaIdx === ETAPAS.length - 1;
+                      const isLastEtapa = etapaIdx === ETAPAS_PECA.length - 1;
                       const isHL = highlightEtapa === etapa.key;
 
                       return (
@@ -891,12 +904,12 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
                           {/* Peça info — só na primeira etapa, rowspan=6 */}
                           {isFirstEtapa && (
                             <td
-                              rowSpan={ETAPAS.length}
+                              rowSpan={ETAPAS_PECA.length}
                               className="px-4 py-3 align-top border-r border-slate-800/60"
                             >
                               <div className="flex flex-col gap-1 pt-0.5">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${atribuidos === ETAPAS.length ? 'bg-emerald-400' : atribuidos > 0 ? 'bg-amber-400' : 'bg-slate-600'}`} />
+                                  <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${atribuidos === ETAPAS_PECA.length ? 'bg-emerald-400' : atribuidos > 0 ? 'bg-amber-400' : 'bg-slate-600'}`} />
                                   <span className="font-bold text-white text-sm leading-tight">
                                     {peca.marca || (peca._originalId ? peca.nome : peca.nome) || peca.id}
                                   </span>
@@ -915,7 +928,7 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
                                   <span className="text-[10px] text-slate-500 truncate max-w-[140px]">{peca.obraNome}</span>
                                 )}
                                 <span className="text-[10px] text-slate-600 mt-1">
-                                  {atribuidos}/{ETAPAS.length} etapas
+                                  {atribuidos}/{ETAPAS_PECA.length} etapas
                                 </span>
                               </div>
                             </td>
@@ -1070,7 +1083,7 @@ export function LancamentoProducaoModal({ pecas = [], defaultEtapa = 'fabricacao
                           {/* Avançar para próxima etapa do Kanban —
                               só ativo na linha da etapa atual da peça */}
                           {(() => {
-                            const ordemKanban = ['fabricacao', 'solda', 'pintura', 'expedido', 'enviado'];
+                            const ordemKanban = ETAPAS_PECA.map(e => e.key);
                             const _eRaw2 = peca.etapa || 'fabricacao';
                             const etapaAtualPeca = ['aguardando', 'corte'].includes(_eRaw2) ? 'fabricacao' : _eRaw2;
                             const idxLinha = ordemKanban.indexOf(etapa.key);
