@@ -91,6 +91,10 @@ Campo "Rastrear peça" no Kanban de Produção (e botão "Rastrear fluxo" no det
 - Relatório "Peças produzidas por obra" (`relatorioPecasProduzidas.js` testado + PDF paisagem + `exportarPecasProduzidas` xlsx/pdf): no card de Relatório do Kanban (critério: fabricadas = entraram em pintura (padrão, 1e-bis) | prontas = pintura concluída | em produção = fabricação+) e na Central de Relatórios (`pecas_produzidas`, critério fabricadas, escopo do topo). Soma as divididas por marca; subtotal por obra.
 - Comprimento também nos PDFs de Produção (KPI metros, metros por etapa, colunas no detalhe), Fabricabilidade e no Exportar (Excel) do Kanban.
 
+### 1i. Fabricação por BLOCO da obra (09/12/2026)
+- Coluna `bloco` em `pecas_producao` e `materiais_corte` (migração `2026120910_bloco_pecas_corte`): backfill e trigger `tg_pecas_bloco`/`tg_corte_bloco` a partir de "Bloco X" em `observacoes` (`montex_bloco_da_obs`); splits copiam a linha e herdam o bloco. Vila Galé 2026-41 (obra-010) = Q1..Q5 (cada marca pertence a UM bloco, conferido 100% contra os desenhos EM; CB26A dividido 32/56/56/48/60); 2026-51 (obra-014) = blocos 1..5.
+- Kanban de Produção → botão **"Blocos"** (só com UMA obra no topo que tenha blocos): `BlocosObraPanel` com sub-abas Resumo | Bloco Q1 | … — marcas com a quantidade necessária e a distribuição por etapa (divididas somadas), peso, metros, % fabricado (entrou em pintura+; pintura externa = solda → expedido), material da lista de corte (necessário × cortado × a cortar × falta de estoque pelo `abastecimentoCorte`) e Excel com uma aba por bloco. Motor puro `services/blocosObra.js` (testado).
+
 ### 2. Status nunca hardcoded
 Bug recorrente: `status: STATUS_LANCAMENTO.PENDENTE` sobrescreve a escolha do usuário no form.
 **SEMPRE preserve o status do formulário:** `status: novoLanc.status || STATUS_LANCAMENTO.PENDENTE`.
