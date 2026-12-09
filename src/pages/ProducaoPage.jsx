@@ -73,6 +73,7 @@ import { useProducaoHistorico } from '@/hooks/useProducaoHistorico';
 
 // Importar configuração de produção e enums
 import { ETAPAS_PRODUCAO } from '../data/database';
+import { obraTemPinturaExterna } from '@/services/fluxoEtapas';
 
 // Função para formatar peso
 const formatWeight = (peso) => {
@@ -148,7 +149,9 @@ const colunasKanban = [
 // Ordem das etapas para avanço rápido
 const ORDEM_ETAPAS = ['aguardando', 'corte', 'fabricacao', 'solda', 'pintura', 'expedido'];
 
-function getProximaEtapa(etapaAtual) {
+function getProximaEtapa(etapaAtual, item = null) {
+  // Obra com pintura externa (terceirizada): solda → expedido direto
+  if (etapaAtual === 'solda' && obraTemPinturaExterna(item?.obraId || item?.obra_id)) return 'expedido';
   const idx = ORDEM_ETAPAS.indexOf(etapaAtual);
   if (idx < 0 || idx >= ORDEM_ETAPAS.length - 1) return null;
   return ORDEM_ETAPAS[idx + 1];
@@ -209,7 +212,7 @@ function StatCard({ title, value, subtitle, icon: Icon, color, trend }) {
 // Componente de Item do Kanban (com forwardRef para AnimatePresence)
 const KanbanItem = forwardRef(function KanbanItem({ item, obras, onDragStart, onDragEnd, isDragging, onVerDetalhes, onEditar, onReportarProblema, onMoverEtapa }, ref) {
   const obra = obras.find(o => o.id === item.obraId);
-  const proximaEtapa = getProximaEtapa(item.etapa);
+  const proximaEtapa = getProximaEtapa(item.etapa, item);
   const etapaAnterior = getEtapaAnterior(item.etapa);
 
   return (
@@ -1025,16 +1028,16 @@ export default function ProducaoPage() {
                           </td>
                           <td className="p-4 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {getProximaEtapa(item.etapa) && (
+                              {getProximaEtapa(item.etapa, item) && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => handleMoverEtapa(item, getProximaEtapa(item.etapa))}
+                                  onClick={() => handleMoverEtapa(item, getProximaEtapa(item.etapa, item))}
                                   className="h-7 px-2 text-xs text-orange-400 hover:text-white hover:bg-orange-600/30 border border-orange-500/30"
-                                  title={`Avançar para ${getNomeEtapa(getProximaEtapa(item.etapa))}`}
+                                  title={`Avançar para ${getNomeEtapa(getProximaEtapa(item.etapa, item))}`}
                                 >
                                   <Play className="h-3 w-3 mr-1" />
-                                  {getNomeEtapa(getProximaEtapa(item.etapa))}
+                                  {getNomeEtapa(getProximaEtapa(item.etapa, item))}
                                 </Button>
                               )}
                               <DropdownMenu>

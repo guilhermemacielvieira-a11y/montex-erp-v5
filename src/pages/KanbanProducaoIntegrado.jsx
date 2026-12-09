@@ -36,7 +36,7 @@ import RastreioPecaDialog from '@/components/producao/RastreioPecaDialog';
 import { grupoDoEscopo, rotuloEscopo } from '@/lib/escopoObra';
 import { supabase } from '@/api/supabaseClient';
 import { splitPeca, distribuirPeca } from '@/api/producaoRpc';
-import { validarTransicao, validarSplit, passosAte, normalizarEtapa, etapaAnterior } from '@/services/fluxoEtapas';
+import { validarTransicao, validarSplit, passosAte, normalizarEtapa, etapaAnterior, proximaEtapaProducao, obraTemPinturaExterna } from '@/services/fluxoEtapas';
 // FuncionarioSelectorModal removido — substituído pelo LancamentoProducaoModal completo
 import { LancamentoProducaoModal } from '@/components/kanban/LancamentoProducaoModal';
 import RelatorioProducaoCard from '@/components/kanban/RelatorioProducaoCard';
@@ -450,6 +450,15 @@ export default function KanbanProducaoIntegrado() {
     setModalLancamento(true);
   };
 
+  // Fluxo da obra do card: obra com pintura externa (terceirizada) vai da
+  // Solda direto para Expedido (obras.pintura_externa).
+  const pinturaExternaEscopo = useMemo(() => (
+    (obraIdsEscopo || []).length > 0 && obraIdsEscopo.every((id) => obraTemPinturaExterna(id))
+  ), [obraIdsEscopo, obras]); // eslint-disable-line react-hooks/exhaustive-deps
+  const colunaPorId = (id) => (id ? COLUNAS_PRODUCAO.find(c => c.id === id) || null : null);
+  const proximaColunaDe = (colId, conjunto) => colunaPorId(proximaEtapaProducao(colId, { obraId: conjunto?.obraId }));
+  const colunaAnteriorDe = (colId, conjunto) => colunaPorId(etapaAnterior(colId, { obraId: conjunto?.obraId }));
+
   const moverConjunto = (conjuntoId, novoStatus) => {
     const conjunto = producaoFabrica.find(c => c.id === conjuntoId);
     if (!conjunto) return;
@@ -472,9 +481,9 @@ export default function KanbanProducaoIntegrado() {
     if (!conjunto) { toast.error('Peça não encontrada'); return; }
 
     const etapaAtual = etapaDbDe(conjuntoId, conjunto.etapa || conjunto.status);
-    const destino = etapaDestino || etapaAnterior(etapaAtual);
+    const destino = etapaDestino || etapaAnterior(etapaAtual, { obraId: conjunto.obraId });
     if (!destino) { toast.error('Já está na primeira etapa'); return; }
-    const check = validarTransicao(etapaAtual, destino, { force: true });
+    const check = validarTransicao(etapaAtual, destino, { force: true, obraId: conjunto.obraId });
     if (!check.ok) { toast.error(check.motivo); return; }
 
     const qtd = parseInt(conjunto.quantidade) || 1;
@@ -608,7 +617,7 @@ export default function KanbanProducaoIntegrado() {
     if (isSplit) {
       // ===== SPLIT: mover parcial → RPC split_peca =====
       const origemVisual = normalizarEtapa(etapaDb) === 'aguardando' ? 'fabricacao' : etapaDb;
-      const fluxo = novoStatus === origemVisual ? { ok: true } : validarTransicao(origemVisual, novoStatus);
+      const fluxo = novoStatus === origemVisual ? { ok: true } : validarTransicao(origemVisual, novoStatus, { obraId: conjuntoPendente.obraId });
       const chk = fluxo.ok ? validarSplit(qtdTotal, qtdMoverFinal, novoStatus, etapaDb) : fluxo;
       if (!chk.ok) { toast.error(chk.motivo); limpar(); return; }
       try {
@@ -653,7 +662,7 @@ export default function KanbanProducaoIntegrado() {
         const passos = passosAte(etapaDb, novoStatus);
         let atual = etapaDb;
         for (const passo of passos) {
-          const chk = validarTransicao(atual, passo);
+          const chk = validarTransicao(atual, passo, { obraId: conjuntoPendente.obraId });
           if (!chk.ok) throw new Error(chk.motivo);
           atual = passo;
         }
@@ -1454,7 +1463,6 @@ export default function KanbanProducaoIntegrado() {
             const pcsColuna = conjuntosColuna.reduce((sum, c) => sum + (parseInt(c.quantidade) || 1), 0); // nº de peças (unidades)
             const pesoColuna = conjuntosColuna.reduce((sum, c) => sum + c.pesoTotal, 0);
             const valorColuna = pesoColuna * coluna.valorKg;
-            const proximaColuna = COLUNAS_PRODUCAO[colIdx + 1];
 
             return (
               <div
@@ -1472,6 +1480,11 @@ export default function KanbanProducaoIntegrado() {
                       <div>
                         <h3 className="text-white font-semibold text-sm">{coluna.title}</h3>
                         <p className="text-slate-500 text-xs">{coluna.subtitle}</p>
+                        {coluna.id === 'pintura' && pinturaExternaEscopo && (
+                          <p className="text-amber-400 text-[10px] mt-0.5" title="Pintura terceirizada: as peças saem da Solda direto para Expedido">
+                            Pintura externa — Solda → Expedido
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1609,8 +1622,7 @@ export default function KanbanProducaoIntegrado() {
                         <div className="flex gap-1 mt-2">
                           {/* Botão Voltar */}
                           {(() => {
-                            const idxAtual = COLUNAS_PRODUCAO.findIndex(c => c.id === coluna.id);
-                            const colunaAnterior = idxAtual > 0 ? COLUNAS_PRODUCAO[idxAtual - 1] : null;
+                            const colunaAnterior = colunaAnteriorDe(coluna.id, conjunto);
                             return colunaAnterior ? (
                               <Button
                                 size="sm"
@@ -1625,19 +1637,23 @@ export default function KanbanProducaoIntegrado() {
                               </Button>
                             ) : null;
                           })()}
-                          {/* Botão Avançar */}
-                          {proximaColuna && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="flex-1 text-[10px] text-emerald-400 hover:text-emerald-300 hover:bg-emerald-900/20 h-7"
-                              onClick={(e) => { e.stopPropagation(); moverConjunto(conjunto.id, proximaColuna.id); }}
-                              title={`Avançar para ${proximaColuna.title}`}
-                            >
-                              {proximaColuna.title.replace(/[^\w\s]/g, '').trim().split(' ')[0]}
-                              <ArrowRight className="h-3 w-3 ml-0.5" />
-                            </Button>
-                          )}
+                          {/* Botão Avançar (pintura externa: Solda → Expedido) */}
+                          {(() => {
+                            const prox = proximaColunaDe(coluna.id, conjunto);
+                            const externa = coluna.id === 'solda' && prox?.id === 'expedido';
+                            return prox ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="flex-1 text-[10px] text-emerald-400 hover:text-emerald-300 hover:bg-emerald-900/20 h-7"
+                                onClick={(e) => { e.stopPropagation(); moverConjunto(conjunto.id, prox.id); }}
+                                title={externa ? 'Pintura externa (terceirizada): avançar direto para Expedido' : `Avançar para ${prox.title}`}
+                              >
+                                {externa ? 'Expedir p/ pintura' : prox.title.replace(/[^\w\s]/g, '').trim().split(' ')[0]}
+                                <ArrowRight className="h-3 w-3 ml-0.5" />
+                              </Button>
+                            ) : null;
+                          })()}
                         </div>
 
                         {/* Botão Lançamento de Produção */}
@@ -1907,8 +1923,7 @@ export default function KanbanProducaoIntegrado() {
                 <tbody className="divide-y divide-slate-700/50">
                   {itensPaginados.map((conjunto, idx) => {
                     const colunaAtual = COLUNAS_PRODUCAO.find(c => c.id === conjunto.status);
-                    const idxColuna = COLUNAS_PRODUCAO.findIndex(c => c.id === conjunto.status);
-                    const proximaColuna = COLUNAS_PRODUCAO[idxColuna + 1];
+                    const proximaColuna = proximaColunaDe(conjunto.status, conjunto);
 
                     return (
                       <motion.tr

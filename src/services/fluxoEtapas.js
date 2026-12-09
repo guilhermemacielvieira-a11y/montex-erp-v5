@@ -18,6 +18,34 @@ export const ETAPAS_PRODUCAO = ['aguardando', 'fabricacao', 'solda', 'pintura', 
 // Etapas atingidas apenas pela Expedição (romaneio).
 export const ETAPAS_SO_EXPEDICAO = ['enviado', 'entregue'];
 
+// ------------------------------------------------------------
+// Pintura EXTERNA (terceirizada) por obra — obras.pintura_externa
+// ------------------------------------------------------------
+// Nessas obras a peça sai da SOLDA direto para EXPEDIDO (a pintura é feita
+// pelo terceiro). O ERPContext registra as obras marcadas; as funções abaixo
+// aceitam { obraId } ou { pinturaExterna } nas opções. Espelho de mover_etapa
+// (supabase/migrations/2026120900_pintura_externa.sql).
+let OBRAS_PINTURA_EXTERNA = new Set();
+
+/** Registra as obras com pintura externa (lista de obras ou de ids). */
+export function definirObrasPinturaExterna(obras = []) {
+  OBRAS_PINTURA_EXTERNA = new Set((obras || [])
+    .filter((o) => o && (typeof o === 'string' || o.pinturaExterna === true || o.pintura_externa === true))
+    .map((o) => (typeof o === 'string' ? o : o.id)));
+}
+
+/** A obra terceiriza a pintura? */
+export function obraTemPinturaExterna(obraOuId) {
+  if (!obraOuId) return false;
+  if (typeof obraOuId === 'object') {
+    if (obraOuId.pinturaExterna === true || obraOuId.pintura_externa === true) return true;
+    return OBRAS_PINTURA_EXTERNA.has(obraOuId.id);
+  }
+  return OBRAS_PINTURA_EXTERNA.has(obraOuId);
+}
+
+const pinturaExternaDe = (opts = {}) => (opts.pinturaExterna != null ? !!opts.pinturaExterna : obraTemPinturaExterna(opts.obraId));
+
 /** Normaliza a etapa ('corte' legado e vazio → 'aguardando'). */
 export function normalizarEtapa(etapa) {
   const e = String(etapa || '').trim().toLowerCase();
@@ -30,8 +58,12 @@ export function ordemEtapa(etapa) {
   return ORDEM_ETAPAS.indexOf(normalizarEtapa(etapa));
 }
 
-/** Próxima etapa de produção (null se não houver ou se a próxima for só via Expedição). */
-export function proximaEtapaProducao(etapa) {
+/**
+ * Próxima etapa de produção (null se não houver ou se a próxima for só via Expedição).
+ * Obra com pintura externa: solda → expedido.
+ */
+export function proximaEtapaProducao(etapa, opts = {}) {
+  if (normalizarEtapa(etapa) === 'solda' && pinturaExternaDe(opts)) return 'expedido';
   const idx = ordemEtapa(etapa);
   if (idx < 0) return null;
   const prox = ORDEM_ETAPAS[idx + 1];
@@ -53,8 +85,14 @@ export function passosAte(de, para) {
   return [destino];
 }
 
-/** Etapa anterior no fluxo (null se já é a primeira). */
-export function etapaAnterior(etapa) {
+/** Etapas do fluxo de produção da obra (sem 'pintura' quando terceirizada). */
+export function etapasProducaoDaObra(opts = {}) {
+  return pinturaExternaDe(opts) ? ETAPAS_PRODUCAO.filter((e) => e !== 'pintura') : ETAPAS_PRODUCAO;
+}
+
+/** Etapa anterior no fluxo (null se já é a primeira). Pintura externa: expedido → solda. */
+export function etapaAnterior(etapa, opts = {}) {
+  if (normalizarEtapa(etapa) === 'expedido' && pinturaExternaDe(opts)) return 'solda';
   const idx = ordemEtapa(etapa);
   return idx > 0 ? ORDEM_ETAPAS[idx - 1] : null;
 }
@@ -70,7 +108,8 @@ export function etapaAnterior(etapa) {
  *   - saltos: rejeitados
  * @returns {{ ok: boolean, motivo?: string }}
  */
-export function validarTransicao(de, para, { force = false } = {}) {
+export function validarTransicao(de, para, opts = {}) {
+  const { force = false } = opts || {};
   const origem = normalizarEtapa(de);
   const destino = String(para || '').trim().toLowerCase();
   const iPara = ORDEM_ETAPAS.indexOf(destino);
@@ -80,6 +119,13 @@ export function validarTransicao(de, para, { force = false } = {}) {
   }
   if (force && destino === 'expedido' && ['enviado', 'entregue', 'montagem'].includes(origem)) {
     return { ok: true }; // estorno de envio → volta para a Fila de Embarque
+  }
+  if (pinturaExternaDe(opts || {})) {
+    // Pintura terceirizada: solda → expedido direto (e o retorno, com confirmação)
+    if (origem === 'solda' && destino === 'expedido') return { ok: true };
+    if (origem === 'expedido' && destino === 'solda') {
+      return force ? { ok: true } : { ok: false, motivo: 'Retorno de EXPEDIDO para SOLDA exige confirmação' };
+    }
   }
   const iDe = Math.max(0, ORDEM_ETAPAS.indexOf(origem));
   if (iPara === iDe) return { ok: true };

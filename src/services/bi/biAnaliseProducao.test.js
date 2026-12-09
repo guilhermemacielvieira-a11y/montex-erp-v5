@@ -127,6 +127,16 @@ describe('biAnaliseProducao', () => {
     expect(o1).toMatchObject({ pesoTotal: 300, pronto: 200, restante: 100, ritmoKgSemana: 50, semanasRestantes: 2 });
     expect(o1.previsaoTermino).toEqual(new Date(2026, 9, 29));
   });
+
+  it('pintura externa: solda → expedido conta como peça pronta no ritmo', () => {
+    const pcs = [{ id: 'x1', obra_id: 'ox', etapa: 'expedido', peso_total: 400, quantidade: 1 },
+      { id: 'x2', obra_id: 'ox', etapa: 'solda', peso_total: 400, quantidade: 1 }];
+    const evx = [{ setor: 'solda', para: 'expedido', data: new Date(2026, 9, 14), kg: 400, obraId: 'ox' }];
+    const [ext] = progressoObras({ obras: [{ id: 'ox', pinturaExterna: true }], pecas: pcs, eventos: evx, hoje });
+    expect(ext.ritmoKgSemana).toBe(100);
+    const [nor] = progressoObras({ obras: [{ id: 'ox' }], pecas: pcs, eventos: evx, hoje });
+    expect(nor.ritmoKgSemana).toBe(0);
+  });
 });
 
 function r1(v) { return Math.round(v * 10) / 10; }

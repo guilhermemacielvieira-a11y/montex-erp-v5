@@ -69,3 +69,26 @@ describe('fluxoEtapas', () => {
     expect(statusDaEtapa('aguardando')).toBe('pendente');
   });
 });
+
+describe('pintura externa (obras.pintura_externa)', () => {
+  it('obra marcada: solda → expedido e retorno com confirmação', async () => {
+    const m = await import('./fluxoEtapas');
+    m.definirObrasPinturaExterna([{ id: 'obra-010', pinturaExterna: true }, { id: 'obra-009', pinturaExterna: false }, 'obra-233']);
+    expect(m.obraTemPinturaExterna('obra-010')).toBe(true);
+    expect(m.obraTemPinturaExterna('obra-233')).toBe(true);
+    expect(m.obraTemPinturaExterna('obra-009')).toBe(false);
+    expect(m.proximaEtapaProducao('solda', { obraId: 'obra-010' })).toBe('expedido');
+    expect(m.proximaEtapaProducao('solda', { obraId: 'obra-009' })).toBe('pintura');
+    expect(m.validarTransicao('solda', 'expedido', { obraId: 'obra-010' }).ok).toBe(true);
+    expect(m.validarTransicao('solda', 'expedido', { obraId: 'obra-009' }).ok).toBe(false);
+    expect(m.validarTransicao('expedido', 'solda', { obraId: 'obra-010' }).ok).toBe(false);
+    expect(m.validarTransicao('expedido', 'solda', { obraId: 'obra-010', force: true }).ok).toBe(true);
+    expect(m.etapaAnterior('expedido', { obraId: 'obra-010' })).toBe('solda');
+    expect(m.etapaAnterior('expedido', { obraId: 'obra-009' })).toBe('pintura');
+    expect(m.etapasProducaoDaObra({ pinturaExterna: true })).not.toContain('pintura');
+    // pintura ainda aceita (peças que já estavam nela seguem o fluxo)
+    expect(m.validarTransicao('pintura', 'expedido', { obraId: 'obra-010' }).ok).toBe(true);
+    m.definirObrasPinturaExterna([]);
+    expect(m.proximaEtapaProducao('solda', { obraId: 'obra-010' })).toBe('pintura');
+  });
+});

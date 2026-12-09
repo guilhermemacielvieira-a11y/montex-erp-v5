@@ -73,7 +73,7 @@ import {
   supabase
 } from '@/api/supabaseClient';
 import { matchEstoqueItem, montarNovoItemEstoque } from '@/services/abastecimento';
-import { validarTransicao } from '@/services/fluxoEtapas';
+import { validarTransicao, definirObrasPinturaExterna } from '@/services/fluxoEtapas';
 import { moverEtapa as moverEtapaRpc, movimentarEstoque } from '@/api/producaoRpc';
 import { criarRomaneio, despacharRomaneio, excluirRomaneio } from '@/api/expedicaoRpc';
 import { montarPayloadCriarRomaneio, normalizarStatusRomaneio, hojeLocalISO, STATUS_ROMANEIO } from '@/services/romaneio';
@@ -175,6 +175,9 @@ export function ERPProvider({ children }) {
     bootGateRef.current = { promise, resolve, supabase: false };
   }
   const lazyLoadsRef = useRef({});
+
+  // Mantém o registro de obras com pintura externa em dia (edição de obra)
+  useEffect(() => { definirObrasPinturaExterna(state.obras); }, [state.obras]);
 
   // ===== CARREGAR DADOS DO SUPABASE =====
   useEffect(() => {
@@ -286,6 +289,8 @@ export function ERPProvider({ children }) {
           const { obras: obrasReais, grupos: gruposEstoque } = separarGruposEstoque(transformObraArray(obrasData), vinculosEstoque);
           // Calcular progresso real baseado nas peças
           const obrasComProgresso = calcularProgressoObra(obrasReais, pecasTransformadas);
+          // Pintura terceirizada (obras.pintura_externa): solda → expedido direto
+          definirObrasPinturaExterna(obrasReais);
 
           const payload = {
             clientes: transformArray(clientesData),
@@ -619,7 +624,7 @@ export function ERPProvider({ children }) {
     if (anterior) {
       // opts.etapaAtual: etapa já confirmada pelo banco num passo anterior
       // (a closure de state.pecas pode estar defasada em passos encadeados).
-      const check = validarTransicao(opts.etapaAtual ?? anterior.etapa, novaEtapa, { force: !!opts.force });
+      const check = validarTransicao(opts.etapaAtual ?? anterior.etapa, novaEtapa, { force: !!opts.force, obraId: anterior.obraId ?? anterior.obra_id });
       if (!check.ok) {
         if (!opts.silencioso) toast.error(check.motivo);
         const e = new Error(check.motivo);
