@@ -12,7 +12,7 @@ import { supabase } from '@/api/supabaseClient';
 import { abastecimentoCorte, liberacaoMarcas, corteEfetivo } from '@/services/fluxoIntegrado';
 
 const PAGE = 1000;
-const COLS_CORTE = 'id,obra_id,marca,peca,quantidade,perfil,material,comprimento_mm,peso_teorico,status_corte,peca_id,baixa_estoque_kg,funcionario_corte,data_inicio,data_fim';
+const COLS_CORTE = 'id,obra_id,marca,peca,quantidade,perfil,material,comprimento_mm,peso_teorico,status_corte,peca_id,baixa_estoque_kg,funcionario_corte,data_inicio,data_fim,bloco';
 
 async function paginado(tabela, cols, obraIds) {
   const out = [];

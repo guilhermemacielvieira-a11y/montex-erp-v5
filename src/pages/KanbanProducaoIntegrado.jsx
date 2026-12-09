@@ -52,6 +52,8 @@ import ComprimentoPeca from '@/components/producao/ComprimentoPeca';
 import ImportarComprimentosDialog from '@/components/producao/ImportarComprimentosDialog';
 import ImportarComposicaoDialog from '@/components/fluxo/ImportarComposicaoDialog';
 import { Ruler, Layers as LayersIcon } from 'lucide-react';
+import BlocosObraPanel from '@/components/producao/BlocosObraPanel';
+import { obraTemBlocos } from '@/services/blocosObra';
 import { hojeLocalISO } from '@/utils/financeiroCalc';
 import { idsEstoqueDoEscopo } from '@/lib/gruposEstoque';
 
@@ -194,6 +196,16 @@ export default function KanbanProducaoIntegrado() {
   // marca → liberação para Fabricação; estoque da obra (escopo de UMA obra).
   const fluxoObra = useFluxoIntegrado({ obraIds: obraIdsEscopo, pecas: pecasSupabase || [] });
   const infoMarca = fluxoObra.infoMarca;
+
+  // Aba "Blocos": obra (UMA, no seletor do topo) detalhada por bloco (ex.: Q1..Q5)
+  const pecasObraBlocos = useMemo(
+    () => (obraAtual ? (pecasSupabase || []).filter((p) => (p.obraId || p.obra_id) === obraAtual) : []),
+    [pecasSupabase, obraAtual],
+  );
+  const temBlocos = useMemo(() => obraTemBlocos(pecasObraBlocos), [pecasObraBlocos]);
+  useEffect(() => {
+    if (modoVisualizacao === 'blocos' && !temBlocos) setModoVisualizacao('kanban');
+  }, [modoVisualizacao, temBlocos]);
 
   // Paginação para modo lista
   const [paginaAtual, setPaginaAtual] = useState(1);
@@ -1417,6 +1429,23 @@ export default function KanbanProducaoIntegrado() {
             <Table2 className="h-4 w-4" />
             Lista
           </Button>
+          {temBlocos && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "flex items-center gap-2 px-3 py-1.5 rounded-md transition-all",
+                modoVisualizacao === 'blocos'
+                  ? "bg-cyan-500/20 text-cyan-300"
+                  : "text-slate-400 hover:text-white"
+              )}
+              onClick={() => setModoVisualizacao('blocos')}
+              title="Fabricação dividida por bloco da obra (sub-abas por bloco)"
+            >
+              <LayersIcon className="h-4 w-4" />
+              Blocos
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1783,6 +1812,17 @@ export default function KanbanProducaoIntegrado() {
             );
           })()}
         </div>
+      )}
+
+      {/* ===== VISUALIZAÇÃO POR BLOCO (sub-abas) ===== */}
+      {modoVisualizacao === 'blocos' && temBlocos && (
+        <BlocosObraPanel
+          pecas={pecasObraBlocos}
+          cortes={(fluxoObra.cortes || []).filter((c) => c.obra_id === obraAtual)}
+          abastecimento={fluxoObra.abastecimento}
+          obra={(obras || []).find((o) => o.id === obraAtual) || null}
+          carregando={fluxoObra.carregando}
+        />
       )}
 
       {/* ===== VISUALIZAÇÃO EM LISTA ===== */}
