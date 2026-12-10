@@ -55,7 +55,7 @@ const ETAPAS_COM_NA = ['fabricacao', 'solda', 'pintura'];
 const obraDaPeca = (p) => p?.obraId || p?.obra_id || null;
 // Peça que já estava em Pintura antes da mudança segue o fluxo normal.
 const etapasDaPeca = (p) => (
-  obraTemPinturaExterna(obraDaPeca(p)) && String(p?.etapa || '').toLowerCase() !== 'pintura'
+  obraTemPinturaExterna(obraDaPeca(p)) && String(p?.etapa || p?.status || '').toLowerCase() !== 'pintura'
     ? ETAPAS.filter(e => e.key !== 'pintura')
     : ETAPAS
 );

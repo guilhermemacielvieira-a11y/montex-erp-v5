@@ -1485,7 +1485,7 @@ export default function KanbanProducaoIntegrado() {
       {/* Kanban Board — renderiza se houver produção ativa OU peças enviadas */}
       {(producaoFabrica.length > 0 || pecasEnviadasColuna.length > 0) && modoVisualizacao === 'kanban' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
-          {COLUNAS_PRODUCAO.map((coluna, colIdx) => {
+          {COLUNAS_PRODUCAO.filter((c) => !(pinturaExternaEscopo && c.id === 'pintura')).map((coluna, colIdx) => {
             const ColunaIcon = coluna.icon;
             const conjuntosColuna = conjuntosPorColuna[coluna.id] || [];
             const qtdColuna = conjuntosColuna.length; // nº de conjuntos (cards)
@@ -1509,9 +1509,9 @@ export default function KanbanProducaoIntegrado() {
                       <div>
                         <h3 className="text-white font-semibold text-sm">{coluna.title}</h3>
                         <p className="text-slate-500 text-xs">{coluna.subtitle}</p>
-                        {coluna.id === 'pintura' && pinturaExternaEscopo && (
+                        {coluna.id === 'solda' && pinturaExternaEscopo && (
                           <p className="text-amber-400 text-[10px] mt-0.5" title="Pintura terceirizada: as peças saem da Solda direto para Expedido">
-                            Pintura externa — Solda → Expedido
+                            Próxima: Expedido (pintura terceirizada)
                           </p>
                         )}
                       </div>
