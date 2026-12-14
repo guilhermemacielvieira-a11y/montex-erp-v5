@@ -50,7 +50,8 @@ export default function AbaExpedicao({ carregando }) {
 
   const fila = useMemo(() => {
     const { reservada } = calcularReservasRomaneios(expedicoes);
-    let kgFila = 0, kgReservado = 0, marcas = 0;
+    let kgFila = 0, kgReservado = 0;
+    const marcasSet = new Set(); // obra + marca (a mesma marca pode estar em várias linhas)
     pecasEscopo.forEach((p) => {
       if (etapaPeca(p) !== 'expedido') return;
       const total = qtdPeca(p) || 1;
@@ -58,9 +59,9 @@ export default function AbaExpedicao({ carregando }) {
       const unit = pesoPeca(p) / total;
       const restante = total - res;
       kgReservado += res * unit;
-      if (restante > 0) { kgFila += restante * unit; marcas += 1; }
+      if (restante > 0) { kgFila += restante * unit; marcasSet.add(`${p.obraId || p.obra_id}|${String(p.marca || p.id).trim().toUpperCase()}`); }
     });
-    return { kgFila, kgReservado, marcas };
+    return { kgFila, kgReservado, marcas: marcasSet.size };
   }, [pecasEscopo, expedicoes]);
 
   const porStatus = useMemo(() => {

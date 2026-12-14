@@ -121,7 +121,9 @@ export default function ExpedicaoMobile() {
   // Fila de embarque no escopo (mesma regra da tela de novo romaneio)
   const fila = useMemo(() => {
     const itens = montarFilaEmbarque(pecas, expedicoes).filter((f) => matchObra(f.peca));
-    return { marcas: itens.length, kg: itens.reduce((s, f) => s + f.pesoDisponivel, 0) };
+    // marcas = obra + marca distintas (a mesma marca pode estar em várias linhas)
+    const marcas = new Set(itens.map((f) => `${f.obraId}|${String(f.marca).trim().toUpperCase()}`)).size;
+    return { marcas, kg: itens.reduce((s, f) => s + f.pesoDisponivel, 0) };
   }, [pecas, expedicoes, matchObra]);
 
   const romaneio = useMemo(() => romaneios.find(r => r.id === selId) || expedicoes.find(r => r.id === selId) || null, [romaneios, expedicoes, selId]);
