@@ -289,6 +289,7 @@ export default function EnviosExpedicaoPage() {
   // somada; a quantidade escolhida é repartida entre as linhas (maiores
   // primeiro, no máximo uma parcial) — o banco continua recebendo por linha.
   const gruposExpedidas = useMemo(() => agruparPecasPorMarca(pecasExpedidas), [pecasExpedidas]);
+  const gruposFila = useMemo(() => agruparPecasPorMarca(pecasFiltradas), [pecasFiltradas]);
   const qtdSelecionadaGrupo = useCallback((g) => g.linhas.reduce((s, l) => (
     pecasSelecionadas.some(p => p.id === l.id) ? s + (quantidadesEnvio[l.id] || parseInt(l.quantidade) || 1) : s
   ), 0), [pecasSelecionadas, quantidadesEnvio]);
@@ -569,7 +570,7 @@ export default function EnviosExpedicaoPage() {
             <>
               <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
                 <p className="text-sm text-gray-400">
-                  {pecasFiltradas.length} conjunto(s) ·{' '}
+                  {gruposFila.length} marca(s) ·{' '}
                   <span className="text-emerald-400 font-semibold">
                     {pecasFiltradas.reduce((s, p) => s + (parseInt(p.quantidade) || 1), 0).toLocaleString('pt-BR')} peça(s)
                   </span>{' '}
@@ -608,48 +609,53 @@ export default function EnviosExpedicaoPage() {
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {pecasFiltradas.map(peca => (
-                  <motion.div key={peca.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                {gruposFila.map(g => {
+                  const p0 = g.linhas[0] || {};
+                  return (
+                  <motion.div key={g.chave} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                     className="bg-gray-900 rounded-lg p-4 border border-gray-800 hover:border-emerald-500 transition-colors cursor-pointer"
-                    onClick={() => { setModalAberto(true); setPecasSelecionadas([peca]); setQuantidadesEnvio({ [peca.id]: parseInt(peca.quantidade) || 1 }); }}>
+                    title="Criar carga com esta marca"
+                    onClick={() => { setModalAberto(true); setPecasSelecionadas([]); setQuantidadesEnvio({}); definirQtdGrupo(g, g.quantidade); }}>
                     <div className="flex justify-between items-start mb-2">
                       <div>
-                        <p className="font-semibold text-white">{peca.marca || peca.conjunto || 'Peça'}</p>
-                        <p className="text-sm text-gray-400">{peca.tipo || peca.descricao || ''}</p>
+                        <p className="font-semibold text-white">{g.marca || 'Peça'}</p>
+                        <p className="text-sm text-gray-400">{g.tipo}</p>
                       </div>
                       <span className="bg-emerald-900 text-emerald-300 text-xs px-2 py-1 rounded-full flex items-center gap-1">
                         <CheckCircle2 className="w-3 h-3" /> Pronto
                       </span>
                     </div>
                     <div className="flex justify-between text-sm text-gray-400 mt-2 pt-2 border-t border-gray-800">
-                      <span className="flex items-center gap-1"><Weight className="w-3 h-3" /> {(parseFloat(peca.peso) || 0).toFixed(2)}kg</span>
-                      <span className="flex items-center gap-1"><Package className="w-3 h-3" /> {peca.quantidade || 1} un</span>
-                      {peca.obra_id && <span className="flex items-center gap-1"><Building2 className="w-3 h-3" /> {peca.obra_nome || peca.obra_id}</span>}
+                      <span className="flex items-center gap-1"><Weight className="w-3 h-3" /> {g.peso.toFixed(2)}kg</span>
+                      <span className="flex items-center gap-1"><Package className="w-3 h-3" /> {g.quantidade} un</span>
+                      {(p0.obra_id || p0.obraId) && <span className="flex items-center gap-1"><Building2 className="w-3 h-3" /> {p0.obra_nome || p0.obraNome || p0.obra_id || p0.obraId}</span>}
                     </div>
-                    {/* Botão lançamento funcionário */}
+                    {/* Botão lançamento funcionário (todas as linhas da marca) */}
                     <div className="mt-2 pt-2 border-t border-gray-800/60" onClick={e => e.stopPropagation()}>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          setPecasLancamento([{
+                          setPecasLancamento(g.linhas.map(peca => ({
                             id: peca.id,
                             nome: peca.marca || peca.conjunto || peca.nome || 'Peça',
                             marca: peca.marca || peca.conjunto || '',
                             tipo: peca.tipo || peca.descricao || '',
+                            quantidade: parseInt(peca.quantidade) || 1,
                             pesoTotal: parseFloat(peca.pesoTotal) || parseFloat(peca.peso) || 0,
                             obraId: peca.obra_id || peca.obraId || '',
                             obraNome: peca.obra_nome || peca.obraNome || '',
-                          }]);
+                          })));
                           setModalLancamento(true);
                         }}
                         className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg text-purple-300 bg-purple-900/20 border border-dashed border-purple-700/40 hover:bg-purple-900/40 transition-colors"
-                        title="Ver/editar funcionário responsável por esta peça"
+                        title="Ver/editar funcionário responsável por esta marca"
                       >
                         <UserCheck className="w-3.5 h-3.5" /> Ver Funcionário
                       </button>
                     </div>
                   </motion.div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}
