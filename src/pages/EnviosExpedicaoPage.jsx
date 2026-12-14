@@ -26,6 +26,7 @@ import {
 import {
   normalizarStatusRomaneio, hojeLocalISO, planejarRomaneio,
   calcularReservasRomaneios, isRomaneioDespachado, itensDoRomaneio,
+  agruparPecasPorMarca, distribuirQtdGrupo,
 } from '@/services/romaneio';
 import { dadosRelatorioRomaneio, htmlRelatorioRomaneio, pdfRelatorioRomaneio, nomeArquivoRomaneio } from '@/services/relatorioRomaneio';
 import { abrirJanelaRelatorio, mostrarHtmlRelatorio, fecharJanelaRelatorio, carregarLogoMontex } from '@/utils/abrirRelatorio';
@@ -281,6 +282,48 @@ export default function EnviosExpedicaoPage() {
     const val = Math.max(1, Math.min(parseInt(novaQtd) || 1, maxQtd));
     setQuantidadesEnvio(q => ({ ...q, [pecaId]: val }));
   }, []);
+
+  // ==== SELEÇÃO POR MARCA (linhas da mesma marca unificadas) ====
+  // A mesma marca fica em várias linhas (peças divididas por lançamentos
+  // parciais). No romaneio aparece UMA linha por marca com a quantidade
+  // somada; a quantidade escolhida é repartida entre as linhas (maiores
+  // primeiro, no máximo uma parcial) — o banco continua recebendo por linha.
+  const gruposExpedidas = useMemo(() => agruparPecasPorMarca(pecasExpedidas), [pecasExpedidas]);
+  const qtdSelecionadaGrupo = useCallback((g) => g.linhas.reduce((s, l) => (
+    pecasSelecionadas.some(p => p.id === l.id) ? s + (quantidadesEnvio[l.id] || parseInt(l.quantidade) || 1) : s
+  ), 0), [pecasSelecionadas, quantidadesEnvio]);
+
+  const definirQtdGrupo = useCallback((g, qtd) => {
+    const n = Math.max(0, Math.min(parseInt(qtd) || 0, g.quantidade));
+    const ids = new Set(g.linhas.map(l => l.id));
+    const dist = n > 0 ? distribuirQtdGrupo(g.linhas, n) : {};
+    setPecasSelecionadas(prev => {
+      const outras = prev.filter(p => !ids.has(p.id));
+      if (n > 0) {
+        const obraAtual = outras.length ? (outras[0].obraId || outras[0].obra_id) : null;
+        if (obraAtual && g.obraId !== obraAtual) {
+          const nome = obras?.find(o => o.id === obraAtual)?.nome || obraAtual;
+          toast.error(`Este romaneio já tem peças da obra ${nome}. Um romaneio não pode misturar obras.`);
+          return prev;
+        }
+      }
+      return [...outras, ...g.linhas.filter(l => dist[l.id] > 0)];
+    });
+    setQuantidadesEnvio(q => {
+      const novo = { ...q };
+      ids.forEach(id => { delete novo[id]; });
+      return { ...novo, ...dist };
+    });
+  }, [obras]);
+
+  const toggleGrupo = useCallback((g) => {
+    definirQtdGrupo(g, qtdSelecionadaGrupo(g) > 0 ? 0 : g.quantidade);
+  }, [definirQtdGrupo, qtdSelecionadaGrupo]);
+
+  const marcasSelecionadas = useMemo(
+    () => new Set(pecasSelecionadas.map(p => `${p.obraId || p.obra_id || ''}|${String(p.marca || p.conjunto || p.id || '').trim().toUpperCase()}`)).size,
+    [pecasSelecionadas],
+  );
 
   // ==== CRIAR ENVIO ====
   // Transacional (RPC criar_romaneio): valida obra única/etapa/qtd, faz split dos
@@ -1040,11 +1083,11 @@ export default function EnviosExpedicaoPage() {
                 <h3 className="font-semibold text-white flex items-center gap-2">
                   <Package className="w-4 h-4 text-emerald-400" />
                   Peças Disponíveis para Embarque
-                  <span className="text-sm font-normal text-gray-400">({pecasExpedidas.length} prontas)</span>
+                  <span className="text-sm font-normal text-gray-400">({gruposExpedidas.length} marcas · {gruposExpedidas.reduce((s, g) => s + g.quantidade, 0)} un prontas)</span>
                 </h3>
                 {pecasSelecionadas.length > 0 && (
                   <span className="text-sm text-emerald-400 font-medium">
-                    {pecasSelecionadas.length} peça(s) selecionada(s) ·{' '}
+                    {marcasSelecionadas} marca(s) selecionada(s) ·{' '}
                     {pecasSelecionadas.reduce((s, p) => s + (quantidadesEnvio[p.id] || parseInt(p.quantidade) || 1), 0)} un ·{' '}
                     {pecasSelecionadas.reduce((s, p) => {
                       const qtyOrig = parseInt(p.quantidade) || 1;
@@ -1078,58 +1121,58 @@ export default function EnviosExpedicaoPage() {
                     <input type="checkbox" readOnly
                       checked={pecasSelecionadas.length === pecasExpedidas.length && pecasExpedidas.length > 0}
                       className="accent-blue-500" />
-                    Selecionar todas ({pecasExpedidas.length})
+                    Selecionar todas ({gruposExpedidas.length} marcas)
                   </button>
-                  {pecasExpedidas.map(peca => {
-                    const selecionada = pecasSelecionadas.some(p => p.id === peca.id);
-                    const qtyTotal = parseInt(peca.quantidade) || 1;
-                    const qtyEnvio = quantidadesEnvio[peca.id] || qtyTotal;
-                    const temMultiplas = qtyTotal > 1;
-                    const pesoUnitario = qtyTotal > 0 ? (parseFloat(peca.peso) || 0) / qtyTotal : 0;
-                    const pesoEnvio = pesoUnitario * qtyEnvio;
+                  {gruposExpedidas.map(g => {
+                    const qtySel = qtdSelecionadaGrupo(g);
+                    const selecionada = qtySel > 0;
+                    const temMultiplas = g.quantidade > 1;
+                    const pesoMostrado = selecionada ? g.pesoUnit * qtySel : g.peso;
                     return (
-                      <div key={peca.id}
+                      <div key={g.chave}
                         className={`flex items-center gap-3 p-3 rounded-lg transition-colors ${selecionada ? 'bg-emerald-900/40 border border-emerald-600' : 'bg-gray-800 border border-gray-700 hover:border-gray-600'}`}>
                         <div className="cursor-pointer flex items-center gap-3 flex-1 min-w-0"
-                          onClick={() => togglePeca(peca)}>
+                          onClick={() => toggleGrupo(g)}>
                           <input type="checkbox" readOnly checked={selecionada} className="accent-emerald-500 w-4 h-4 flex-shrink-0" />
                           <div className="flex-1 min-w-0">
-                            <p className="font-medium text-white text-sm truncate">{peca.marca || peca.conjunto || 'Peça'}</p>
-                            <p className="text-xs text-gray-400 truncate">{peca.tipo || peca.descricao || ''}</p>
+                            <p className="font-medium text-white text-sm truncate">{g.marca || 'Peça'}</p>
+                            <p className="text-xs text-gray-400 truncate">
+                              {g.tipo}
+                              {escopoGeral && g.obraId ? ` · ${obras?.find(o => o.id === g.obraId)?.codigo || g.obraId}` : ''}
+                            </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-3 flex-shrink-0">
-                          {/* Editor de quantidade parcial */}
+                          {/* Quantidade da marca (repartida entre as linhas) */}
                           {selecionada && temMultiplas ? (
                             <div className="flex items-center gap-1.5 bg-gray-700/60 rounded-lg px-2 py-1">
                               <button
-                                onClick={(e) => { e.stopPropagation(); atualizarQtdEnvio(peca.id, qtyEnvio - 1, qtyTotal); }}
+                                onClick={(e) => { e.stopPropagation(); definirQtdGrupo(g, Math.max(1, qtySel - 1)); }}
                                 className="w-5 h-5 rounded bg-gray-600 hover:bg-gray-500 text-white text-xs flex items-center justify-center font-bold">
                                 −
                               </button>
                               <input
                                 type="number"
                                 min={1}
-                                max={qtyTotal}
-                                value={qtyEnvio}
+                                max={g.quantidade}
+                                value={qtySel}
                                 onClick={(e) => e.stopPropagation()}
-                                onChange={(e) => atualizarQtdEnvio(peca.id, e.target.value, qtyTotal)}
-                                className="w-8 text-center bg-transparent text-white text-sm font-bold border-none outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                onChange={(e) => definirQtdGrupo(g, Math.max(1, parseInt(e.target.value) || 1))}
+                                className="w-10 text-center bg-transparent text-white text-sm font-bold border-none outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
-                              <span className="text-gray-400 text-xs">de {qtyTotal}</span>
+                              <span className="text-gray-400 text-xs">de {g.quantidade}</span>
                               <button
-                                onClick={(e) => { e.stopPropagation(); atualizarQtdEnvio(peca.id, qtyEnvio + 1, qtyTotal); }}
+                                onClick={(e) => { e.stopPropagation(); definirQtdGrupo(g, qtySel + 1); }}
                                 className="w-5 h-5 rounded bg-gray-600 hover:bg-gray-500 text-white text-xs flex items-center justify-center font-bold">
                                 +
                               </button>
                             </div>
-                          ) : temMultiplas ? (
-                            <span className="text-xs text-gray-500 bg-gray-700/40 px-2 py-1 rounded">{qtyTotal} un</span>
-                          ) : null}
+                          ) : (
+                            <span className="text-xs text-gray-500 bg-gray-700/40 px-2 py-1 rounded">{g.quantidade} un</span>
+                          )}
                           <div className="text-right">
-                            <p className="text-sm text-white">{(selecionada && temMultiplas ? pesoEnvio : parseFloat(peca.peso) || 0).toFixed(2)}kg</p>
-                            {!temMultiplas && <p className="text-xs text-gray-400">{qtyTotal} un</p>}
-                            {selecionada && temMultiplas && qtyEnvio < qtyTotal && (
+                            <p className="text-sm text-white">{pesoMostrado.toFixed(2)}kg</p>
+                            {selecionada && qtySel < g.quantidade && (
                               <p className="text-xs text-amber-400">parcial</p>
                             )}
                           </div>
@@ -1149,7 +1192,7 @@ export default function EnviosExpedicaoPage() {
                 disabled={pecasSelecionadas.length === 0 || criandoEnvio}
                 className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
                 <Truck className="w-4 h-4 mr-2" />
-                Criar Envio ({pecasSelecionadas.reduce((s, p) => s + (quantidadesEnvio[p.id] || parseInt(p.quantidade) || 1), 0)} un de {pecasSelecionadas.length} peça(s))
+                Criar Envio ({pecasSelecionadas.reduce((s, p) => s + (quantidadesEnvio[p.id] || parseInt(p.quantidade) || 1), 0)} un de {marcasSelecionadas} marca(s))
               </Button>
             </div>
           </Dialog.Content>

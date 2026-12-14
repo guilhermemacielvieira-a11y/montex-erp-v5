@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   normalizarStatusRomaneio, isStatusRomaneioValido, isRomaneioDespachado,
-  hojeLocalISO, escapeHtml, planejarRomaneio, calcularReservasRomaneios,
+  hojeLocalISO, escapeHtml, planejarRomaneio, calcularReservasRomaneios, agruparPecasPorMarca, distribuirQtdGrupo,
   montarPayloadCriarRomaneio, itensDoRomaneio,
   montarFilaEmbarque, planejarSelecaoFila,
 } from './romaneio';
@@ -141,5 +141,31 @@ describe('montarFilaEmbarque / planejarSelecaoFila', () => {
     const r = planejarSelecaoFila(fila, { P2: 1, P4: 1 });
     expect(r.ok).toBe(false);
     expect(r.erro).toMatch(/misturar obras/);
+  });
+});
+
+describe('agrupar peças por marca no romaneio', () => {
+  const fila = [
+    { id: 'P1__split_a', marca: 'V58I', tipo: 'VIGA', quantidade: 6, peso: 660.15, obra_id: 'o1' },
+    { id: 'P1__split_b', marca: 'V58I', tipo: 'VIGA', quantidade: 12, peso: 1320.3, obra_id: 'o1' },
+    { id: 'P2', marca: 'V59B', tipo: 'VIGA', quantidade: 1, peso: 342.76, obra_id: 'o1' },
+    { id: 'P3', marca: 'V58I', tipo: 'VIGA', quantidade: 2, peso: 220, obra_id: 'o2' },
+  ];
+  it('une as linhas da mesma marca e obra', () => {
+    const g = agruparPecasPorMarca(fila);
+    expect(g).toHaveLength(3);
+    const v = g.find((x) => x.chave === 'o1|V58I');
+    expect(v).toMatchObject({ quantidade: 18, peso: 1980.45 });
+    expect(v.linhas.map((l) => l.id)).toEqual(['P1__split_b', 'P1__split_a']);
+  });
+  it('reparte a quantidade pelas linhas (maiores primeiro, 1 parcial no máximo)', () => {
+    const v = agruparPecasPorMarca(fila).find((x) => x.chave === 'o1|V58I');
+    expect(distribuirQtdGrupo(v.linhas, 18)).toEqual({ P1__split_b: 12, P1__split_a: 6 });
+    expect(distribuirQtdGrupo(v.linhas, 14)).toEqual({ P1__split_b: 12, P1__split_a: 2 });
+    expect(distribuirQtdGrupo(v.linhas, 5)).toEqual({ P1__split_b: 5 });
+    expect(distribuirQtdGrupo(v.linhas, 0)).toEqual({});
+    const plano = planejarRomaneio(v.linhas, distribuirQtdGrupo(v.linhas, 14));
+    expect(plano.ok).toBe(true);
+    expect(plano.itens.filter((i) => i.parcial)).toHaveLength(1);
   });
 });

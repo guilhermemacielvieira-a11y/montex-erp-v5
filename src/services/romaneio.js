@@ -196,3 +196,50 @@ export function planejarSelecaoFila(fila = [], selecao = {}) {
   const pesoKg = plano.itens.reduce((s, i) => s + (porId.get(i.id)?.pesoUnit || 0) * i.qtd, 0);
   return { ...plano, pesoKg, parciais: plano.itens.filter((i) => i.parcial).length };
 }
+
+/**
+ * Agrupa as peças prontas (fila) por OBRA + MARCA — a mesma marca costuma
+ * estar em várias linhas (peças divididas por lançamentos parciais) e o
+ * romaneio mostra uma linha só com a quantidade somada.
+ * @returns {Array<{chave, obraId, marca, tipo, linhas, quantidade, peso, pesoUnit}>}
+ */
+export function agruparPecasPorMarca(pecas = []) {
+  const mapa = new Map();
+  for (const p of pecas || []) {
+    const obraId = obraDe(p) || '';
+    const marca = String(p.marca || p.conjunto || p.id || '').trim().toUpperCase();
+    const chave = `${obraId}|${marca}`;
+    const q = Math.max(1, parseInt(p.quantidade, 10) || 1);
+    const kg = parseFloat(p.peso ?? p.pesoTotal ?? p.peso_total) || 0;
+    const g = mapa.get(chave) || { chave, obraId, marca: p.marca || p.conjunto || marca, tipo: p.tipo || p.descricao || '', linhas: [], quantidade: 0, peso: 0 };
+    g.linhas.push(p);
+    g.quantidade += q;
+    g.peso += kg;
+    mapa.set(chave, g);
+  }
+  return [...mapa.values()].map((g) => ({
+    ...g,
+    peso: Math.round(g.peso * 100) / 100,
+    pesoUnit: g.quantidade > 0 ? g.peso / g.quantidade : 0,
+    // linhas maiores primeiro: menos envios parciais (splits)
+    linhas: [...g.linhas].sort((a, b) => (parseInt(b.quantidade, 10) || 1) - (parseInt(a.quantidade, 10) || 1) || String(a.id).localeCompare(String(b.id))),
+  }));
+}
+
+/**
+ * Reparte `qtd` unidades de uma marca entre as suas linhas (maiores primeiro):
+ * linhas inteiras e, no fim, no máximo UMA parcial.
+ * @returns {Object} id → qtd (só linhas com qtd > 0)
+ */
+export function distribuirQtdGrupo(linhas = [], qtd = 0) {
+  let resta = Math.max(0, parseInt(qtd, 10) || 0);
+  const out = {};
+  for (const l of linhas || []) {
+    if (resta <= 0) break;
+    const disp = Math.max(1, parseInt(l.quantidade, 10) || 1);
+    const usa = Math.min(disp, resta);
+    out[l.id] = usa;
+    resta -= usa;
+  }
+  return out;
+}
