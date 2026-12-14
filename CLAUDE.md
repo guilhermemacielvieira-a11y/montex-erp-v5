@@ -93,6 +93,7 @@ Campo "Rastrear peça" no Kanban de Produção (e botão "Rastrear fluxo" no det
 
 ### 1i. Fabricação por BLOCO da obra (09/12/2026)
 - Coluna `bloco` em `pecas_producao` e `materiais_corte` (migração `2026120910_bloco_pecas_corte`): backfill e trigger `tg_pecas_bloco`/`tg_corte_bloco` a partir de "Bloco X" em `observacoes` (`montex_bloco_da_obs`); splits copiam a linha e herdam o bloco. Vila Galé 2026-41 (obra-010) = Q1..Q5 (cada marca pertence a UM bloco, conferido 100% contra os desenhos EM; CB26A dividido 32/56/56/48/60); 2026-51 (obra-014) = blocos 1..5.
+- **LISTA_CONJUNTOS-R1** aplicada na 2026-41 em 14/12/2026 (`scripts/sql/2026-12-14_obra010_lista_conjuntos_r1.sql`): 22 colunas HP200X53 sem consoles (peso R1, inclusive as já expedidas), 15 consoles avulsos novos (V19C/D/E, V42E/F/G, V61C/D/E, V78C/D/E, V98C/D/E, W410X38.8) e DG25A → DG25C; total 134.652 kg (contrato_peso_total não mudou). Composição/lista de corte ainda na R0 (consoles seguem nas composições das colunas) até chegar a lista de material R1.
 - Kanban de Produção → botão **"Blocos"** (só com UMA obra no topo que tenha blocos): `BlocosObraPanel` com sub-abas Resumo | Bloco Q1 | … — marcas com a quantidade necessária e a distribuição por etapa (divididas somadas), peso, metros, % fabricado (entrou em pintura+; pintura externa = solda → expedido), material da lista de corte (necessário × cortado × a cortar × falta de estoque pelo `abastecimentoCorte`) e Excel com uma aba por bloco. Motor puro `services/blocosObra.js` (testado).
 
 ### 2. Status nunca hardcoded
