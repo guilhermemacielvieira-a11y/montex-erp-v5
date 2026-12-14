@@ -15,7 +15,7 @@ import React, { useMemo, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { Truck, Check, Minus, Plus, PackageOpen } from 'lucide-react';
 import { useERP, useExpedicao } from '@/contexts/ERPContext';
-import { montarFilaEmbarque, planejarSelecaoFila, hojeLocalISO } from '@/services/romaneio';
+import { montarFilaEmbarque, planejarSelecaoFila, hojeLocalISO, distribuirQtdGrupo } from '@/services/romaneio';
 import { useObraFiltro } from '../ObraContext';
 import ObraSelector from './ObraSelector';
 import { Tela, Busca, Botao, Vazio, Etiqueta, Campo, classeInput } from '../kit';
@@ -58,41 +58,83 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
     return q ? fila.filter((f) => norm(f.marca).includes(q) || norm(f.tipo).includes(q)) : fila;
   }, [fila, busca]);
 
-  // Agrupa por obra (no escopo "Todas" aparecem várias)
+  // Agrupa por obra (no escopo "Todas" aparecem várias) e, dentro dela, por
+  // MARCA: a mesma marca fica em várias linhas (peças divididas) e aparece
+  // uma vez só, com o saldo somado — igual ao desktop (Nova Carga).
   const grupos = useMemo(() => {
     const m = new Map();
     visiveis.forEach((f) => {
       const k = String(f.obraId ?? '');
-      if (!m.has(k)) m.set(k, []);
-      m.get(k).push(f);
+      if (!m.has(k)) m.set(k, new Map());
+      const marcas = m.get(k);
+      const mk = String(f.marca || f.id).trim().toUpperCase();
+      const g = marcas.get(mk) || { id: `${k}|${mk}`, marca: f.marca, tipo: f.tipo, obraId: f.obraId, linhas: [], disponivel: 0, reservada: 0, pesoDisponivel: 0 };
+      g.linhas.push(f);
+      g.disponivel += f.disponivel;
+      g.reservada += f.reservada;
+      g.pesoDisponivel += f.pesoDisponivel;
+      marcas.set(mk, g);
     });
-    return [...m.entries()].map(([obraId, itens]) => ({
-      obraId,
-      itens,
-      kg: itens.reduce((s, i) => s + i.pesoDisponivel, 0),
-    }));
+    return [...m.entries()].map(([obraId, marcas]) => {
+      const itens = [...marcas.values()].map((g) => ({
+        ...g,
+        pesoUnit: g.disponivel > 0 ? g.pesoDisponivel / g.disponivel : 0,
+        // linhas maiores primeiro: menos envios parciais
+        linhas: [...g.linhas].sort((a, b) => b.disponivel - a.disponivel || String(a.id).localeCompare(String(b.id))),
+      }));
+      return { obraId, itens, kg: itens.reduce((s, i) => s + i.pesoDisponivel, 0) };
+    });
   }, [visiveis]);
+
+  // Quantidade selecionada da marca = soma das linhas dela na seleção
+  const qtdMarca = (g) => g.linhas.reduce((s, l) => s + (sel[l.id] || 0), 0);
+  const definirMarca = (g, n) => {
+    const q = Math.max(0, Math.min(g.disponivel, parseInt(n, 10) || 0));
+    const dist = q > 0 ? distribuirQtdGrupo(g.linhas.map((l) => ({ id: l.id, quantidade: l.disponivel })), q) : {};
+    setSel((s) => {
+      const novo = { ...s };
+      g.linhas.forEach((l) => { delete novo[l.id]; });
+      return { ...novo, ...dist };
+    });
+  };
 
   const plano = useMemo(() => planejarSelecaoFila(filaTotal, sel), [filaTotal, sel]);
   const nSel = Object.keys(sel).length;
+  const nMarcasSel = useMemo(() => new Set(Object.keys(sel).map((id) => {
+    const f = filaTotal.find((x) => x.id === id);
+    return `${f?.obraId ?? ''}|${String(f?.marca || id).trim().toUpperCase()}`;
+  })).size, [sel, filaTotal]);
   const unidades = plano.ok ? plano.itens.reduce((s, i) => s + i.qtd, 0) : 0;
+  // Resumo da folha por marca (soma as linhas da mesma marca)
+  const resumoMarcas = useMemo(() => {
+    if (!plano.ok) return [];
+    const m = new Map();
+    plano.itens.forEach((i) => {
+      const f = filaTotal.find((x) => x.id === i.id);
+      const chave = String(f?.marca || i.id).trim().toUpperCase();
+      const r = m.get(chave) || { chave, marca: f?.marca || i.id, qtd: 0, disponivel: 0 };
+      r.qtd += i.qtd;
+      m.set(chave, r);
+    });
+    filaTotal.forEach((f) => {
+      const r = m.get(String(f.marca || f.id).trim().toUpperCase());
+      if (r && String(f.obraId) === String(plano.obraId)) r.disponivel += f.disponivel;
+    });
+    return [...m.values()];
+  }, [plano, filaTotal]);
 
-  const alternar = (f) => {
-    if (obraTravada && String(f.obraId) !== String(obraTravada) && !sel[f.id]) {
+  const alternar = (g) => {
+    const marcada = qtdMarca(g) > 0;
+    if (obraTravada && String(g.obraId) !== String(obraTravada) && !marcada) {
       toast.error(`Romaneio é de uma obra só: ${nomeObra(obraTravada)}. Limpe a seleção para trocar.`);
       return;
     }
     tap('light');
-    setSel((s) => {
-      const n = { ...s };
-      if (n[f.id] != null) delete n[f.id]; else n[f.id] = f.disponivel;
-      return n;
-    });
+    definirMarca(g, marcada ? 0 : g.disponivel);
   };
 
-  const mudarQtd = (f, valor) => {
-    const v = Math.max(1, Math.min(f.disponivel, parseInt(valor, 10) || 1));
-    setSel((s) => ({ ...s, [f.id]: v }));
+  const mudarQtd = (g, valor) => {
+    definirMarca(g, Math.max(1, Math.min(g.disponivel, parseInt(valor, 10) || 1)));
   };
 
   const selecionarGrupo = (g) => {
@@ -103,7 +145,7 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
     tap('light');
     setSel((s) => {
       const n = { ...s };
-      g.itens.forEach((f) => { if (n[f.id] == null) n[f.id] = f.disponivel; });
+      g.itens.forEach((m) => m.linhas.forEach((f) => { if (n[f.id] == null) n[f.id] = f.disponivel; }));
       return n;
     });
   };
@@ -153,7 +195,7 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
     <div className="space-y-2">
       <div className="flex items-baseline justify-between text-[13px] text-mx-text2">
         <span>
-          {nSel === 0 ? 'Nenhuma peça selecionada' : `${num(nSel)} ${nSel === 1 ? 'peça' : 'peças'} · ${num(unidades)} un`}
+          {nSel === 0 ? 'Nenhuma peça selecionada' : `${num(nMarcasSel)} ${nMarcasSel === 1 ? 'marca' : 'marcas'} · ${num(unidades)} un`}
           {plano.ok && plano.parciais > 0 ? ` · ${plano.parciais} parcial(is)` : ''}
         </span>
         {nSel > 0 && <span className="mx-num text-[16px] text-mx-text">{kg(plano.pesoKg)}</span>}
@@ -197,7 +239,7 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
               <div className="flex items-center justify-between gap-2 px-4 pb-2">
                 <div className="min-w-0">
                   <h2 className="truncate text-[15px] font-semibold text-mx-text">{nomeObra(g.obraId)}</h2>
-                  <p className="text-[12px] text-mx-text3">{num(g.itens.length)} {g.itens.length === 1 ? 'peça' : 'peças'} · {kg(g.kg)}</p>
+                  <p className="text-[12px] text-mx-text3">{num(g.itens.length)} {g.itens.length === 1 ? 'marca' : 'marcas'} · {kg(g.kg)}</p>
                 </div>
                 {!bloqueado && (
                   <button type="button" onClick={() => selecionarGrupo(g)} className="shrink-0 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-mx-tealhi active:bg-mx-s2">
@@ -207,8 +249,9 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
               </div>
               <ul className={cn('mx-4 overflow-hidden rounded-2xl border border-mx-line bg-mx-s1', bloqueado && 'opacity-45')}>
                 {g.itens.map((f, idx) => {
-                  const marcado = sel[f.id] != null;
-                  const qtd = sel[f.id] ?? f.disponivel;
+                  const qtdSel = qtdMarca(f);
+                  const marcado = qtdSel > 0;
+                  const qtd = marcado ? qtdSel : f.disponivel;
                   const parcial = marcado && qtd < f.disponivel;
                   return (
                     <li key={f.id} className={cn(idx > 0 && 'border-t border-mx-line', marcado && 'bg-mx-teal/10')}>
@@ -284,20 +327,17 @@ export default function NovoRomaneioMobile({ onVoltar, onCriado }) {
             <div className="rounded-xl border border-mx-line bg-mx-s1 p-3">
               <p className="text-[15px] font-semibold text-mx-text">{nomeObra(plano.obraId)}</p>
               <p className="text-[13px] text-mx-text2">
-                {num(plano.itens.length)} {plano.itens.length === 1 ? 'peça' : 'peças'} · {num(unidades)} un · {kg(plano.pesoKg)}
+                {num(resumoMarcas.length)} {resumoMarcas.length === 1 ? 'marca' : 'marcas'} · {num(unidades)} un · {kg(plano.pesoKg)}
               </p>
               <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-[13px]">
-                {plano.itens.map((i) => {
-                  const f = filaTotal.find((x) => x.id === i.id);
-                  return (
-                    <li key={i.id} className="flex justify-between gap-2">
-                      <span className="truncate text-mx-text">{f?.marca || i.id}</span>
-                      <span className={cn('mx-tab shrink-0', i.parcial ? 'text-mx-warn' : 'text-mx-text2')}>
-                        {i.parcial ? `${num(i.qtd)} de ${num(i.qtdDisponivel)}` : `${num(i.qtd)} un`}
-                      </span>
-                    </li>
-                  );
-                })}
+                {resumoMarcas.map((r) => (
+                  <li key={r.chave} className="flex justify-between gap-2">
+                    <span className="truncate text-mx-text">{r.marca}</span>
+                    <span className={cn('mx-tab shrink-0', r.qtd < r.disponivel ? 'text-mx-warn' : 'text-mx-text2')}>
+                      {r.qtd < r.disponivel ? `${num(r.qtd)} de ${num(r.disponivel)}` : `${num(r.qtd)} un`}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </div>
 
