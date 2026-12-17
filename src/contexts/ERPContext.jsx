@@ -843,7 +843,7 @@ export function ERPProvider({ children }) {
   }, [dataSource]);
 
   // SINCRONIZAÇÃO CROSS-DEVICE: ao voltar o foco/visibilidade da aba, recarrega
-  // os dados colaborativos (lançamentos, medições, peças) com throttle de 15s.
+  // os dados colaborativos (lançamentos, medições, peças, estoque) com throttle de 15s.
   // Resolve o sintoma "dados lançados por outro usuário não aparecem/persistem".
   useEffect(() => {
     if (dataSource !== 'supabase') return;
@@ -855,6 +855,7 @@ export function ERPProvider({ children }) {
       reloadLancamentos();
       reloadMedicoes();
       reloadPecas();
+      reloadEstoque();
     };
     const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
     window.addEventListener('focus', sync);
@@ -863,7 +864,7 @@ export function ERPProvider({ children }) {
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [dataSource, reloadLancamentos, reloadMedicoes, reloadPecas]);
+  }, [dataSource, reloadLancamentos, reloadMedicoes, reloadPecas, reloadEstoque]);
 
   // ===== AÇÕES - EXPEDIÇÃO =====
   // REGRA DO FLUXO (migração 2026100530_expedicao_romaneio_transacional.sql):

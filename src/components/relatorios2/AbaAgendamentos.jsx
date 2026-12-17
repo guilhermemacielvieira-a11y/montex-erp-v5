@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { cn } from '@/lib/utils';
 import { useObras } from '@/contexts/ERPContext';
 import { ROLE_LABELS } from '@/lib/AuthContext';
-import { listarAgendamentos, salvarAgendamento, excluirAgendamento } from '@/api/colaboracaoApi';
+import { listarAgendamentos, salvarAgendamento, excluirAgendamento, ouvirTabela } from '@/api/colaboracaoApi';
 import {
   TIPOS_AGENDAMENTO, FREQUENCIAS, DIAS_SEMANA, proximaExecucao, descreverFrequencia, fmtDataHoraBRT,
   validarAgendamento, normalizarAgendamento, rotuloTipo,
@@ -148,6 +148,10 @@ export default function AbaAgendamentos() {
     try { setLista(await listarAgendamentos()); setErro(null); } catch (e) { setErro(`Não foi possível carregar os agendamentos: ${e?.message || e}`); } finally { setCarregando(false); }
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
+  // Realtime: "Última execução" atualiza quando o motor roda o agendamento.
+  useEffect(() => ouvirTabela('relatorios_agendamentos', () => {
+    listarAgendamentos().then((l) => { setLista(l); setErro(null); }).catch(() => {});
+  }), []);
 
   const nomeObra = useCallback((id) => {
     if (!id) return 'Geral';
