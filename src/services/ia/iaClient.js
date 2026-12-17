@@ -7,8 +7,10 @@
 
 import { supabase } from '../../api/supabaseClient';
 
-/** Chama a função. Retorna { content, stop_reason, usage, modelo } ou lança Error(msg amigável). */
-export async function chamarIA(corpo) {
+const MSG_SEM_CONEXAO = 'Sem conexão com o servidor de IA. Verifique a internet e tente de novo.';
+const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+async function invocar(corpo) {
   const { data, error } = await supabase.functions.invoke('ia-copiloto', { body: corpo });
   if (error) {
     let msg = error.message || 'Falha ao contatar a IA.';
@@ -16,11 +18,42 @@ export async function chamarIA(corpo) {
       const ctx = await error.context?.json?.();
       if (ctx?.erro) msg = ctx.erro;
     } catch { /* corpo não-JSON */ }
-    if (/Failed to send|Failed to fetch|NetworkError/i.test(msg)) msg = 'Sem conexão com o servidor de IA. Verifique a internet ou se a função ia-copiloto está publicada.';
+    if (/Failed to send|Failed to fetch|NetworkError|Load failed|network connection/i.test(msg)) msg = MSG_SEM_CONEXAO;
     throw new Error(msg);
   }
   if (data?.erro) throw new Error(data.erro);
   return data;
+}
+
+/**
+ * Chama a IA em modo ASSÍNCRONO: a função responde na hora com o id do pedido
+ * (tabela ia_jobs) e processa em segundo plano; aqui consultamos o pedido até
+ * ficar pronto. Antes a conexão ficava parada ~80 s esperando o Insights e o
+ * iPad/5G derrubava — a resposta (já paga) se perdia.
+ * Retorna { content, stop_reason, usage, modelo } ou lança Error(msg amigável).
+ */
+export async function chamarIA(corpo, { limiteMs = 6 * 60 * 1000, intervaloMs = 2500 } = {}) {
+  const ini = await invocar({ ...corpo, async: true });
+  if (!ini?.job_id) return ini; // função antiga (síncrona) — já é a resposta
+  const fim = Date.now() + limiteMs;
+  let falhasSeguidas = 0;
+  let tentativa = 0;
+  while (Date.now() < fim) {
+    // 1 s nas primeiras consultas (rodadas curtas do Copiloto), depois o intervalo normal
+    await esperar(tentativa < 8 ? 1000 : intervaloMs);
+    tentativa += 1;
+    const { data, error } = await supabase.from('ia_jobs').select('status, resultado, erro').eq('id', ini.job_id).maybeSingle();
+    if (error || !data) {
+      // rede oscilando: continua tentando (o pedido segue no servidor)
+      falhasSeguidas += 1;
+      if (falhasSeguidas >= 20) throw new Error(MSG_SEM_CONEXAO);
+      continue;
+    }
+    falhasSeguidas = 0;
+    if (data.status === 'ok') return data.resultado || {};
+    if (data.status === 'erro') throw new Error(data.erro || 'Falha ao chamar a IA.');
+  }
+  throw new Error('A IA demorou mais que o esperado. Tente de novo em instantes.');
 }
 
 /** Extrai o texto final de um content[] da API. */
