@@ -16,6 +16,8 @@
 //       InvokeLLM legado usado por Tarefas/Relatórios).
 //
 // Respostas: { content, stop_reason, usage, modelo } | { erro }
+// Com { async: true }: 202 { job_id } na hora; o resultado vai para ia_jobs
+// (status processando → ok | erro, resultado = a mesma resposta acima).
 // ============================================================
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk";
@@ -101,6 +103,7 @@ const SCHEMA_INSIGHTS = {
 };
 
 type Corpo = {
+  async?: boolean;
   modo?: "chat" | "insights" | "prompt";
   messages?: Anthropic.Beta.BetaMessageParam[];
   snapshot?: unknown;
@@ -188,26 +191,53 @@ Deno.serve(async (req: Request) => {
       stop_reason: r.stop ?? null, erro: r.erro ?? null,
     });
 
-  try {
-    // deno-lint-ignore no-explicit-any
-    const resp = await client.beta.messages.create(params as any);
-    await registrar({
-      input: resp.usage?.input_tokens, output: resp.usage?.output_tokens,
-      cache: resp.usage?.cache_read_input_tokens ?? 0, stop: resp.stop_reason,
-    });
-    if (resp.stop_reason === "refusal") {
-      return json(200, { erro: "A IA não pôde responder a esta solicitação. Reformule a pergunta.", stop_reason: "refusal" });
+  // Executa a chamada à API e devolve { status, corpo } (nunca lança).
+  const executar = async (): Promise<{ status: number; corpo: Record<string, unknown> }> => {
+    try {
+      // deno-lint-ignore no-explicit-any
+      const resp = await client.beta.messages.create(params as any);
+      await registrar({
+        input: resp.usage?.input_tokens, output: resp.usage?.output_tokens,
+        cache: resp.usage?.cache_read_input_tokens ?? 0, stop: resp.stop_reason,
+      });
+      if (resp.stop_reason === "refusal") {
+        return { status: 200, corpo: { erro: "A IA não pôde responder a esta solicitação. Reformule a pergunta.", stop_reason: "refusal" } };
+      }
+      return { status: 200, corpo: { content: resp.content, stop_reason: resp.stop_reason, usage: resp.usage, modelo: resp.model } };
+    } catch (e) {
+      let msg = "Falha ao chamar a IA.";
+      if (/credit balance/i.test(String((e as Error)?.message || ""))) msg = "Sem crédito na conta da Anthropic — compre créditos em platform.claude.com (Plans & Billing) e tente de novo.";
+      else if (e instanceof Anthropic.RateLimitError) msg = "IA ocupada no momento (limite de taxa). Tente de novo em instantes.";
+      else if (e instanceof Anthropic.AuthenticationError) msg = "Chave da IA inválida — revise o secret ANTHROPIC_API_KEY.";
+      else if (e instanceof Anthropic.BadRequestError) msg = `Requisição recusada pela IA: ${e.message}`;
+      else if (e instanceof Anthropic.APIError) msg = `IA indisponível (${e.status}).`;
+      else if (e instanceof Error) msg = `Falha ao chamar a IA: ${e.message}`;
+      await registrar({ erro: msg });
+      return { status: 200, corpo: { erro: msg } };
     }
-    return json(200, { content: resp.content, stop_reason: resp.stop_reason, usage: resp.usage, modelo: resp.model });
-  } catch (e) {
-    let msg = "Falha ao chamar a IA.";
-    if (/credit balance/i.test(String((e as Error)?.message || ""))) msg = "Sem crédito na conta da Anthropic — compre créditos em platform.claude.com (Plans & Billing) e tente de novo.";
-    else if (e instanceof Anthropic.RateLimitError) msg = "IA ocupada no momento (limite de taxa). Tente de novo em instantes.";
-    else if (e instanceof Anthropic.AuthenticationError) msg = "Chave da IA inválida — revise o secret ANTHROPIC_API_KEY.";
-    else if (e instanceof Anthropic.BadRequestError) msg = `Requisição recusada pela IA: ${e.message}`;
-    else if (e instanceof Anthropic.APIError) msg = `IA indisponível (${e.status}).`;
-    else if (e instanceof Error) msg = `Falha ao chamar a IA: ${e.message}`;
-    await registrar({ erro: msg });
-    return json(200, { erro: msg });
+  };
+
+  // ---- Modo assíncrono: responde na hora com o id do pedido (ia_jobs) e
+  // processa em segundo plano. Conexão derrubada no celular não perde mais a
+  // resposta: o navegador consulta o pedido até ficar pronto.
+  if (body.async) {
+    const { data: job, error: eJob } = await sb.from("ia_jobs").insert({ user_id: userId, modo }).select("id").single();
+    if (eJob || !job) return json(200, { erro: `Não foi possível registrar o pedido de IA: ${eJob?.message || "sem id"}` });
+    const tarefa = (async () => {
+      const r = await executar();
+      const erro = (r.corpo.erro as string) || null;
+      await sb.from("ia_jobs").update({
+        status: erro ? "erro" : "ok", erro, resultado: erro ? null : r.corpo, updated_at: new Date().toISOString(),
+      }).eq("id", job.id);
+      // limpeza: pedidos do usuário com mais de 2 dias
+      await sb.from("ia_jobs").delete().eq("user_id", userId).lt("created_at", new Date(Date.now() - 2 * 86400000).toISOString());
+    })();
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(tarefa); else await tarefa;
+    return json(202, { job_id: job.id });
   }
+
+  const r = await executar();
+  return json(r.status, r.corpo);
 });
