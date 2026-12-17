@@ -54,7 +54,7 @@ Deno.serve(async (req: Request) => {
 
   const KEY = Deno.env.get("ANTHROPIC_API_KEY");
   if (!KEY) return json(200, { itens: [], erro: "IA não configurada — defina o secret ANTHROPIC_API_KEY no projeto." });
-  const MODEL = Deno.env.get("ANTHROPIC_MODEL") || "claude-3-5-sonnet-latest";
+  const MODEL = Deno.env.get("ANTHROPIC_MODEL") || "claude-sonnet-5-5";
 
   let body: { fileBase64?: string; mimeType?: string } = {};
   try { body = await req.json(); } catch { return json(400, { error: "JSON inválido" }); }
@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
       "x-api-key": KEY,
       "anthropic-version": "2023-06-01",
     };
-    if (isPdf) headers["anthropic-beta"] = "pdfs-2024-09-25";
+    // PDF é suportado direto (o beta pdfs-2024-09-25 não é mais necessário)
 
     const resp = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
