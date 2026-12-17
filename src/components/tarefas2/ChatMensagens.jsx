@@ -47,7 +47,8 @@ export default function ChatMensagens({ obraId = null, tarefaId = null, autorNom
       if (!m) return false;
       if (tarefaId) return String(m.tarefa_id) === String(tarefaId);
       if (m.tarefa_id) return false;
-      return obraId ? m.obra_id === obraId : !m.obra_id;
+      // Geral = mural de TODAS as obras (mesma regra de listarMensagens)
+      return obraId ? m.obra_id === obraId : true;
     };
     const parar = ouvirTabela('colaboracao_mensagens', (p) => {
       if (!vivo) return;

@@ -444,30 +444,21 @@ export const base44 = {
     AlocacaoDespesa: createSupabaseEntity('AlocacaoDespesa'),
   },
   storage: {
+    // Bucket `uploads` (migração 2026121700_colaboracao_ia_correcoes). Antes o
+    // bucket não existia e o erro virava um endereço blob: local, gravado como
+    // anexo — funcionava só na aba de quem enviou. Agora o erro é LANÇADO.
     upload: async (file) => {
-      if (!isSupabaseConfigured()) {
-        return { url: URL.createObjectURL(file), name: file.name };
-      }
-
-      try {
-        const fileName = `${Date.now()}_${file.name}`;
-        const { data, error } = await supabase.storage
-          .from('uploads')
-          .upload(fileName, file);
-
-        if (error) {
-          console.warn('[base44] Erro no upload, usando URL local:', error.message);
-          return { url: URL.createObjectURL(file), name: file.name };
-        }
-
-        const { data: urlData } = supabase.storage
-          .from('uploads')
-          .getPublicUrl(fileName);
-
-        return { url: urlData.publicUrl, name: file.name };
-      } catch (err) {
-        return { url: URL.createObjectURL(file), name: file.name };
-      }
+      if (!isSupabaseConfigured()) throw new Error('Armazenamento de arquivos não configurado.');
+      if (!file) throw new Error('Nenhum arquivo informado.');
+      const limpo = String(file.name || 'arquivo')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z0-9._-]+/g, '_').replace(/_+/g, '_').slice(-120) || 'arquivo';
+      const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+      const fileName = `${new Date().toISOString().slice(0, 7)}/${rand}_${limpo}`;
+      const { error } = await supabase.storage.from('uploads').upload(fileName, file, { contentType: file.type || undefined, upsert: false });
+      if (error) throw new Error(`Falha no upload: ${error.message}`);
+      const { data: urlData } = supabase.storage.from('uploads').getPublicUrl(fileName);
+      return { url: urlData.publicUrl, name: file.name };
     },
     delete: async (url) => true
   },

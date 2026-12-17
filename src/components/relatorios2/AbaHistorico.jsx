@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, History, Bot, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { listarHistoricoRelatorios, obterHistoricoRelatorio } from '@/api/colaboracaoApi';
+import { listarHistoricoRelatorios, obterHistoricoRelatorio, ouvirTabela } from '@/api/colaboracaoApi';
 import { rotuloTipo, fmtDataHoraBRT } from '@/services/relatoriosCatalogo';
 import { Painel, SeloFormato, FaixaErro, Carregando, CLS_BTN, CLS_INPUT } from './relatoriosUi';
 import DetalheHistorico from './DetalheHistorico';
@@ -28,6 +28,11 @@ export default function AbaHistorico({ idAberto, onAbrir, onFechar, onGerarAtual
     }
   }, []);
   useEffect(() => { carregar(); }, [carregar, versao]);
+  // Realtime: resumos agendados (motor de hora em hora) e relatórios gerados
+  // em outro computador aparecem sem clicar em Atualizar.
+  useEffect(() => ouvirTabela('relatorios_historico', () => {
+    listarHistoricoRelatorios({ limite: 200 }).then((l) => { setLista(l); setErro(null); }).catch(() => {});
+  }), []);
 
   // ?historico=<id>: usa a lista se já tiver o item; senão busca direto.
   useEffect(() => {

@@ -113,7 +113,7 @@ export default function HistoricoExecucoes({ logs, automacoes, carregando, erro,
                           )}
                         </td>
                         <td className="px-2 py-1.5 text-slate-300 whitespace-nowrap">{dataHora(l.executada_em)}</td>
-                        <td className="px-2 py-1.5 text-slate-100 truncate" title={nomePorId[l.automacao_id]}>{nomePorId[l.automacao_id] || <span className="text-slate-500">(removida)</span>}</td>
+                        <td className="px-2 py-1.5 text-slate-100 truncate" title={nomePorId[l.automacao_id]}>{nomePorId[l.automacao_id] || <span className="text-slate-500">{l.automacao_id ? "(removida)" : "Relatório agendado"}</span>}</td>
                         <td className="px-2 py-1.5 text-xs"><Origem origem={l.origem} /></td>
                         <td className="px-2 py-1.5 text-xs"><StatusExecucao status={l.status} /></td>
                         <td className="px-2 py-1.5 text-right tabular-nums text-slate-200">{l.disparos ?? 0}</td>
@@ -139,7 +139,7 @@ export default function HistoricoExecucoes({ logs, automacoes, carregando, erro,
               return (
                 <li key={l.id} className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-medium text-slate-100 break-words">{nomePorId[l.automacao_id] || '(removida)'}</p>
+                    <p className="text-sm font-medium text-slate-100 break-words">{nomePorId[l.automacao_id] || (l.automacao_id ? '(removida)' : 'Relatório agendado')}</p>
                     <StatusExecucao status={l.status} className="text-xs shrink-0" />
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">

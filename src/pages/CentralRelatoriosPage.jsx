@@ -16,7 +16,7 @@ import { FileBarChart2, Filter, Download, History, CalendarClock, RefreshCw } fr
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { useBIData } from '@/hooks/useBIData';
-import { useObras } from '@/contexts/ERPContext';
+import { useObras, useProducao, useEstoque } from '@/contexts/ERPContext';
 import { rotuloEscopo } from '@/lib/escopoObra';
 import { catalogoPorId } from '@/services/relatoriosCatalogo';
 import AbaGerar from '@/components/relatorios2/AbaGerar';
@@ -34,6 +34,21 @@ export default function CentralRelatoriosPage() {
   const { obras = [], escopoObra, obraAtual, setObraAtual } = useObras();
   const [params, setParams] = useSearchParams();
   const [versaoHistorico, setVersaoHistorico] = useState(0);
+  const { reloadPecas } = useProducao();
+  const { reloadEstoque } = useEstoque();
+  const [atualizando, setAtualizando] = useState(false);
+
+  // "Atualizar dados": histórico de produção (BI) + peças + estoque. Antes só
+  // o histórico era recarregado e os relatórios de estoque/produção/
+  // fabricabilidade continuavam com os dados carregados no login.
+  const atualizarTudo = useCallback(async () => {
+    setAtualizando(true);
+    try {
+      await Promise.allSettled([dados.recarregar?.(), reloadPecas?.(), reloadEstoque?.()]);
+    } finally {
+      setAtualizando(false);
+    }
+  }, [dados, reloadPecas, reloadEstoque]);
 
   const historicoId = params.get('historico');
   const abaUrl = params.get('aba');
@@ -86,11 +101,11 @@ export default function CentralRelatoriosPage() {
           {aba === 'gerar' && (
             <button
               type="button"
-              onClick={() => dados.recarregar()}
-              disabled={dados.carregando}
+              onClick={atualizarTudo}
+              disabled={dados.carregando || atualizando}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-60"
             >
-              <RefreshCw className={cn('h-3.5 w-3.5', dados.carregando && 'animate-spin')} aria-hidden /> Atualizar dados
+              <RefreshCw className={cn('h-3.5 w-3.5', (dados.carregando || atualizando) && 'animate-spin')} aria-hidden /> Atualizar dados
             </button>
           )}
         </div>

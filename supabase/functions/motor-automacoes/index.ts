@@ -166,10 +166,15 @@ async function avaliar(db: SupabaseClient, a: Automacao, hoje: string): Promise<
 }
 
 // ================= AÇÕES =================
+// Cada ação roda isolada: a falha de uma (ex.: push) não impede as outras e é
+// devolvida em `falhas` para o log. Antes um erro abortava tudo e as chaves de
+// deduplicação não eram gravadas → a mesma notificação saía de novo a cada hora.
 async function agir(db: SupabaseClient, a: Automacao, novos: Disparo[], hoje: string, url: string, secret: string) {
   const feitos: Record<string, number> = {};
+  const falhas: string[] = [];
   for (const acao of a.acoes || []) {
     const tipo = String(acao.tipo || "");
+    try {
     if (tipo === "notificar") {
       const titulo = novos.length === 1 ? novos[0].titulo : `${a.nome}: ${novos.length} ocorrência(s)`;
       const mensagem = novos.slice(0, 6).map((d) => `• ${d.titulo}`).join("\n") + (novos.length > 6 ? `\n… e mais ${novos.length - 6}` : "");
@@ -182,7 +187,9 @@ async function agir(db: SupabaseClient, a: Automacao, novos: Disparo[], hoje: st
       feitos.notificacoes = (feitos.notificacoes || 0) + 1;
     } else if (tipo === "criar_tarefa") {
       const prazo = num(acao.prazo_dias) || 3;
-      const linhas = novos.slice(0, 25).map((d) => ({
+      const base = `TAR-AUT-${Date.now()}`;
+      const linhas = novos.slice(0, 25).map((d, i) => ({
+        id: `${base}-${i}-${Math.random().toString(36).slice(2, 6)}`,
         titulo: d.titulo.slice(0, 200), descricao: d.detalhe, obra_id: d.obra_id,
         prioridade: String(acao.prioridade || "alta"), status: "pendente", responsavel: acao.responsavel || null,
         data_inicio: hoje, data_fim: somaDias(hoje, prazo), origem: "automacao", origem_ref: `${a.id}|${d.chave}`,
@@ -197,10 +204,14 @@ async function agir(db: SupabaseClient, a: Automacao, novos: Disparo[], hoje: st
         body: JSON.stringify({ title: a.nome, body: novos.length === 1 ? novos[0].titulo : `${novos.length} ocorrência(s)`, data: { path: novos[0].link }, filtro: { role: acao.destino_role || undefined } }),
       });
       const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`push: HTTP ${res.status} ${(r as any)?.error || (r as any)?.erro || ""}`.trim());
       feitos.push = num((r as any).sent);
     }
+    } catch (err) {
+      falhas.push(`${tipo}: ${String((err as any)?.message || err)}`);
+    }
   }
-  return feitos;
+  return { feitos, falhas };
 }
 
 // ================= RELATÓRIOS AGENDADOS (resumo) =================
@@ -246,7 +257,9 @@ async function resumoRelatorio(db: SupabaseClient, tipo: string, obraId: string 
 
 const devidoAgora = (ag: any, agora: Date) => {
   const hora = agora.getUTCHours(); const dia = agora.getUTCDate(); const dow = ((agora.getUTCDay() + 6) % 7) + 1; // 1=seg
-  if (!ag.ativo || num(ag.hora) !== hora) return false;
+  // Roda na hora marcada OU depois dela no mesmo dia, se ainda não rodou hoje
+  // (recupera uma execução horária perdida: timeout, deploy, cron atrasado).
+  if (!ag.ativo || hora < num(ag.hora)) return false;
   if (ag.frequencia === "semanal" && num(ag.dia_semana || 1) !== dow) return false;
   if (ag.frequencia === "mensal" && num(ag.dia_mes || 1) !== dia) return false;
   const hoje = isoDia(agora);
@@ -301,17 +314,24 @@ Deno.serve(async (req) => {
         const set = new Set(ja.map((x: any) => x.chave));
         novos = disparos.filter((d) => !set.has(d.chave));
       }
-      let feitos = {};
+      let feitos: Record<string, number> = {};
+      let falhas: string[] = [];
       if (novos.length) {
-        feitos = await agir(db, a, novos, hoje, URL_SB, SECRET);
-        await db.from("automacoes_disparos").upsert(novos.map((d) => ({ automacao_id: a.id, chave: d.chave })), { onConflict: "automacao_id,chave", ignoreDuplicates: true });
+        ({ feitos, falhas } = await agir(db, a, novos, hoje, URL_SB, SECRET));
+        const nAcoes = (a.acoes || []).length;
+        // Grava as chaves se ALGUMA ação deu certo (evita repetir a que deu certo);
+        // se todas falharam, tenta de novo na próxima hora.
+        if (!nAcoes || falhas.length < nAcoes) {
+          await db.from("automacoes_disparos").upsert(novos.map((d) => ({ automacao_id: a.id, chave: d.chave })), { onConflict: "automacao_id,chave", ignoreDuplicates: true });
+        }
       }
       await db.from("automacoes_log").insert({
-        automacao_id: a.id, origem: modo === "manual" ? "manual" : "agendada", status: novos.length ? "ok" : "sem_disparo",
-        disparos: novos.length, detalhes: { ocorrencias: disparos.length, novas: novos.length, acoes: feitos, por: quem, exemplos: novos.slice(0, 5).map((d) => d.titulo) },
+        automacao_id: a.id, origem: modo === "manual" ? "manual" : "agendada", status: falhas.length ? "erro" : (novos.length ? "ok" : "sem_disparo"),
+        disparos: novos.length, erro: falhas.length ? falhas.join(" | ").slice(0, 1000) : null,
+        detalhes: { ocorrencias: disparos.length, novas: novos.length, acoes: feitos, falhas, por: quem, exemplos: novos.slice(0, 5).map((d) => d.titulo) },
       });
       await db.from("automacoes").update({ ultima_execucao: new Date().toISOString() }).eq("id", a.id);
-      resultados.push({ automacao: a.nome, ocorrencias: disparos.length, novas: novos.length, acoes: feitos });
+      resultados.push({ automacao: a.nome, ocorrencias: disparos.length, novas: novos.length, acoes: feitos, ...(falhas.length ? { erro: falhas.join(" | ") } : {}) });
     } catch (err) {
       const msg = String((err as Error)?.message || err);
       if (modo !== "teste") await db.from("automacoes_log").insert({ automacao_id: a.id, origem: modo === "manual" ? "manual" : "agendada", status: "erro", erro: msg });
@@ -341,7 +361,14 @@ Deno.serve(async (req) => {
         await db.from("relatorios_agendamentos").update({ ultima_execucao: new Date().toISOString() }).eq("id", ag.id);
         relatorios.push({ agendamento: ag.nome, historico_id: hist!.id });
       } catch (err) {
-        relatorios.push({ agendamento: ag.nome, erro: String((err as Error)?.message || err) });
+        const msg = String((err as any)?.message || err);
+        relatorios.push({ agendamento: ag.nome, erro: msg });
+        // Antes o erro ficava só na resposta (descartada pelo pg_cron) e o
+        // relatório simplesmente não aparecia. Agora fica no histórico de execuções.
+        await db.from("automacoes_log").insert({
+          automacao_id: null, origem: "agendada", status: "erro", erro: `Relatório agendado "${ag.nome}": ${msg}`.slice(0, 1000),
+          detalhes: { relatorio_agendamento: ag.id, tipo: ag.tipo },
+        });
       }
     }
   }

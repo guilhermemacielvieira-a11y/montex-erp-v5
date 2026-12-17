@@ -46,16 +46,21 @@ export function useTarefas() {
     return !ids || ids.includes(t?.obra_id);
   }, []);
 
+  // Contador de requisições: ao trocar de obra rápido, a resposta atrasada
+  // da obra anterior é descartada (não sobrescreve a lista da obra atual).
+  const reqRef = useRef(0);
   const recarregar = useCallback(async () => {
+    const minha = ++reqRef.current;
     setCarregando(true);
     try {
       const lista = await listarTarefas({ obraIds: escopoRef.current });
+      if (minha !== reqRef.current) return;
       setTarefas(lista || []);
       setErro(null);
     } catch (e) {
-      setErro(e.message || String(e));
+      if (minha === reqRef.current) setErro(e.message || String(e));
     } finally {
-      setCarregando(false);
+      if (minha === reqRef.current) setCarregando(false);
     }
   }, []);
 
