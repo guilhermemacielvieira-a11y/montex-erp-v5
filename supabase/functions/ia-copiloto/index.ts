@@ -201,7 +201,8 @@ Deno.serve(async (req: Request) => {
     return json(200, { content: resp.content, stop_reason: resp.stop_reason, usage: resp.usage, modelo: resp.model });
   } catch (e) {
     let msg = "Falha ao chamar a IA.";
-    if (e instanceof Anthropic.RateLimitError) msg = "IA ocupada no momento (limite de taxa). Tente de novo em instantes.";
+    if (/credit balance/i.test(String((e as Error)?.message || ""))) msg = "Sem crédito na conta da Anthropic — compre créditos em platform.claude.com (Plans & Billing) e tente de novo.";
+    else if (e instanceof Anthropic.RateLimitError) msg = "IA ocupada no momento (limite de taxa). Tente de novo em instantes.";
     else if (e instanceof Anthropic.AuthenticationError) msg = "Chave da IA inválida — revise o secret ANTHROPIC_API_KEY.";
     else if (e instanceof Anthropic.BadRequestError) msg = `Requisição recusada pela IA: ${e.message}`;
     else if (e instanceof Anthropic.APIError) msg = `IA indisponível (${e.status}).`;
